@@ -38,6 +38,8 @@ mcp = MCPServer(
     instructions="""You are connected to Jarvis, the user's home-lab assistant (Proxmox cluster pve1/pve2, an Ubuntu VM, their Windows PC).
 What you can do through Jarvis:
 - VM: run any shell command (run_command, with sudo), read/write/list files. ~/work persists.
+- Jarvis's own code is /opt/jarvis-mcp (git). After editing it, run: sudo /opt/jarvis-mcp/deploy.sh "what changed"
+  (tests a copy, swaps it in or rolls back). Never restart jarvis-mcp directly.
 - Their PC: see the screen (pc_screenshot), click, type, press keys, scroll, run PowerShell. Prefer pc_run_powershell
   to open apps or URLs; screenshot only when you must see the screen (default width 800; 1280 only for small click targets).
 - Build things: mission_start sends an autonomous team (architect, builder, tester, security, ops) that plans, builds,
@@ -491,4 +493,4 @@ async def guarded(scope, receive, send):
 
 
 if __name__ == "__main__":
-    uvicorn.run(guarded, host="127.0.0.1", port=8765, access_log=False)
+    uvicorn.run(guarded, host="127.0.0.1", port=int(os.environ.get("JARVIS_PORT", "8765")), access_log=False)
