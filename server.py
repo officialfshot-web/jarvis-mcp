@@ -387,7 +387,7 @@ def lab_status() -> str:
                    f"disk {round(100 * du.used / du.total)}%, up {up / 3600:.0f}h")
     except Exception as e:
         out.append(f"VM: stats unavailable ({e})")
-    svcs = ["jarvis-mcp", "jarvis-hud", "jarvis-alerts", "cloudflared"]
+    svcs = ["jarvis-mcp", "jarvis-hud", "jarvis-alerts.timer", "cloudflared"]
     st = subprocess.run(["systemctl", "is-active", *svcs], capture_output=True, text=True).stdout.split()
     out.append("Services: " + ", ".join(f"{n} {s}" for n, s in zip(svcs, st)))
 
