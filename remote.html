@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis Remote</title>
+<style>
+  body{margin:0;background:#05080d;color:#cfe8ff;font:14px system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+  .bar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#0b1220;flex-wrap:wrap;border-bottom:1px solid #1f3b5c}
+  .bar button,.bar select,.bar input{background:#122036;color:#cfe8ff;border:1px solid #1f3b5c;border-radius:6px;padding:5px 9px;font:inherit}
+  .bar button:hover{border-color:#3d7fc4}.bar button.on{background:#1d6fb8}
+  a{color:#7fc4ff;text-decoration:none}
+  #wrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;outline:none}
+  #wrap:focus-visible{box-shadow:inset 0 0 0 2px #1d6fb855}
+  #shot{max-width:100%;max-height:100%;cursor:crosshair;user-select:none;-webkit-user-drag:none}
+  #txt{flex:1;min-width:140px}#msg{color:#7f9bb8;margin-left:auto;font-size:12px}
+</style></head><body>
+<div class="bar">
+  <a href="/">&larr; HUD</a>
+  <button id="kb" class="on" title="While on, your keyboard types on the PC when this page is focused">Keyboard: on</button>
+  <select id="q" title="Picture quality"><option value="960">Fast</option><option value="1280" selected>Sharp</option><option value="1600">Sharper</option></select>
+  <button data-k="enter">Enter</button><button data-k="backspace">&#9003;</button><button data-k="esc">Esc</button>
+  <button data-k="tab">Tab</button><button data-k="win">Win</button><button data-k="alt+tab">Alt+Tab</button>
+  <button data-k="ctrl+c">Copy</button><button data-k="ctrl+v">Paste</button>
+  <input id="txt" placeholder="Type text to send (handy on a phone)"><button id="send">Send</button>
+  <span id="msg">connecting&hellip;</span>
+</div>
+<div id="wrap" tabindex="0"><img id="shot" alt="PC screen"></div>
+<script>
+const img = document.getElementById('shot'), msg = document.getElementById('msg'), wrap = document.getElementById('wrap');
+const q = document.getElementById('q'), txt = document.getElementById('txt'), kb = document.getElementById('kb');
+let kbOn = true, frames = 0, t0 = Date.now(), busy = false, again = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function refresh() {
+  if (busy) { again = true; return; }
+  busy = true;
+  try {
+    const r = await fetch('/api/rshot?w=' + q.value, {cache: 'no-store'});
+    if (r.ok) {
+      const u = URL.createObjectURL(await r.blob()), old = img.src;
+      img.src = u; if (old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 2000);
+      frames++; const s = (Date.now() - t0) / 1000;
+      if (s > 3) { msg.textContent = (frames / s).toFixed(1) + ' fps'; frames = 0; t0 = Date.now(); }
+    } else {
+      const j = await r.json().catch(() => ({}));
+      msg.textContent = 'PC offline: ' + String(j.error || r.status).slice(0, 80); await sleep(3000);
+    }
+  } catch (e) { msg.textContent = 'Connection problem: ' + e.message; await sleep(3000); }
+  busy = false;
+  if (again) { again = false; refresh(); }
+}
+async function loop() { for (;;) { if (document.hidden) { await sleep(1000); continue; } await refresh(); await sleep(120); } }
+
+async function post(kind, body) {
+  try {
+    const r = await fetch('/api/remote/' + kind, {method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-hud': '1'}, body: JSON.stringify(body)});
+    if (!r.ok) { const j = await r.json().catch(() => ({})); msg.textContent = 'Input failed: ' + String(j.error || r.status).slice(0, 80); }
+  } catch (e) { msg.textContent = 'Input failed: ' + e.message; }
+  refresh();
+}
+function pt(e) {
+  const r = img.getBoundingClientRect();
+  return {x: Math.round((e.clientX - r.left) * img.naturalWidth / r.width),
+          y: Math.round((e.clientY - r.top) * img.naturalHeight / r.height), w: img.naturalWidth};
+}
+img.addEventListener('click', e => { wrap.focus(); post('click', {...pt(e), button: 'left', clicks: 1}); });
+img.addEventListener('dblclick', e => e.preventDefault());
+img.addEventListener('contextmenu', e => { e.preventDefault(); post('click', {...pt(e), button: 'right', clicks: 1}); });
+let wheelT = 0;
+img.addEventListener('wheel', e => {
+  e.preventDefault(); const now = Date.now(); if (now - wheelT < 120) return; wheelT = now;
+  post('scroll', {...pt(e), amount: e.deltaY > 0 ? -3 : 3});
+}, {passive: false});
+
+const special = {Enter:'enter', Backspace:'backspace', Tab:'tab', Escape:'esc', Delete:'delete', ArrowUp:'up', ArrowDown:'down',
+  ArrowLeft:'left', ArrowRight:'right', Home:'home', End:'end', PageUp:'pageup', PageDown:'pagedown', Insert:'insert'};
+let buf = '', bufT = null;
+function flush() { if (buf) { const t = buf; buf = ''; post('type', {text: t}); } }
+wrap.addEventListener('keydown', e => {
+  if (!kbOn || ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+  const mods = []; if (e.ctrlKey) mods.push('ctrl'); if (e.altKey) mods.push('alt'); if (e.metaKey) mods.push('win');
+  e.preventDefault();
+  if (!mods.length && e.key.length === 1) { buf += e.key; clearTimeout(bufT); bufT = setTimeout(flush, 120); return; }
+  flush();
+  let k = special[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key.toLowerCase() : (e.key.length === 1 ? (e.key === ' ' ? 'space' : e.key.toLowerCase()) : null));
+  if (!k) return;
+  if (e.shiftKey && (mods.length || k.length > 1)) mods.push('shift');
+  post('key', {keys: [...mods, k].join('+')});
+});
+document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { post('key', {keys: b.dataset.k}); wrap.focus(); });
+kb.onclick = () => { kbOn = !kbOn; kb.textContent = 'Keyboard: ' + (kbOn ? 'on' : 'off'); kb.classList.toggle('on', kbOn); wrap.focus(); };
+document.getElementById('send').onclick = () => { if (txt.value) { post('type', {text: txt.value}); txt.value = ''; } };
+txt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('send').click(); } });
+wrap.focus(); loop();
+</script>
+</body></html>

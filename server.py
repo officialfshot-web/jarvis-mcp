@@ -204,6 +204,9 @@ def _pc(path: str, payload: dict | None = None, timeout: int = 60) -> dict:
         return {"error": f"PC agent unreachable ({e}). The PC may be off, asleep, or not logged in."}
 
 
+_SHOT = {"w": None}  # width of the last screenshot Claude saw; clicks/scrolls are scaled from it
+
+
 def _pc_ok(r: dict, what: str) -> str:
     return f"error: {r['error']}" if "error" in r else what
 
@@ -216,13 +219,14 @@ def pc_screenshot(width: int = 800) -> list:
     r = _pc("/screenshot", {"width": width})
     if "error" in r:
         return [f"error: {r['error']}"]
+    _SHOT["w"] = r["width"]
     return [Image(data=base64.b64decode(r["image_b64"]), format="jpeg"), f"screenshot {r['width']}x{r['height']}"]
 
 
 @mcp.tool()
 def pc_click(x: int, y: int, button: str = "left", clicks: int = 1) -> str:
     """Click on the user's PC at (x, y) in pc_screenshot image pixels. button: left|right|middle. clicks=2 for double-click."""
-    return _pc_ok(_pc("/click", {"x": x, "y": y, "button": button, "clicks": clicks}), f"{button} click x{clicks} at ({x},{y})")
+    return _pc_ok(_pc("/click", {"x": x, "y": y, "w": _SHOT["w"], "button": button, "clicks": clicks}), f"{button} click x{clicks} at ({x},{y})")
 
 
 @mcp.tool()
@@ -240,7 +244,7 @@ def pc_key(keys: str) -> str:
 @mcp.tool()
 def pc_scroll(x: int, y: int, amount: int) -> str:
     """Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = up, negative = down (e.g. -5)."""
-    return _pc_ok(_pc("/scroll", {"x": x, "y": y, "amount": amount}), f"scrolled {amount} at ({x},{y})")
+    return _pc_ok(_pc("/scroll", {"x": x, "y": y, "w": _SHOT["w"], "amount": amount}), f"scrolled {amount} at ({x},{y})")
 
 
 @mcp.tool()

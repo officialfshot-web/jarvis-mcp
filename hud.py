@@ -269,9 +269,58 @@ async def action(req):
     return JSONResponse({"error": "unknown action"}, status_code=404)
 
 
+# ---- Remote control (you driving the PC from the browser; no Claude involved, so no tokens) ----
+from starlette.concurrency import run_in_threadpool
+
+
+async def remote_page(req):
+    return FileResponse(HERE / "remote.html", headers={"Cache-Control": "no-store"})
+
+
+def rshot(req):
+    try:
+        w = max(480, min(1920, int(req.query_params.get("w", "1280"))))
+    except ValueError:
+        w = 1280
+    try:
+        r = pc("/screenshot", {"width": w})
+        import base64
+        return Response(base64.b64decode(r["image_b64"]), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        return JSONResponse({"error": str(e)[:200]}, status_code=503)
+
+
+async def remote_input(req):
+    if req.headers.get("x-hud") != "1":  # blocks cross-site form posts
+        return JSONResponse({"error": "bad request"}, status_code=400)
+    kind = req.path_params["kind"]
+    try:
+        b = await req.json()
+        if kind == "click":
+            btn = b.get("button", "left")
+            payload = {"x": int(b["x"]), "y": int(b["y"]), "w": int(b["w"]),
+                       "button": btn if btn in ("left", "right", "middle") else "left",
+                       "clicks": max(1, min(3, int(b.get("clicks", 1))))}
+        elif kind == "scroll":
+            payload = {"x": int(b["x"]), "y": int(b["y"]), "w": int(b["w"]), "amount": max(-20, min(20, int(b["amount"])))}
+        elif kind == "type":
+            payload = {"text": str(b["text"])[:2000]}
+        elif kind == "key":
+            payload = {"keys": str(b["keys"])[:40]}
+        else:
+            return JSONResponse({"error": "unknown input"}, status_code=404)
+        r = await run_in_threadpool(pc, "/" + kind, payload)
+        if isinstance(r, dict) and "error" in r:
+            return JSONResponse({"error": str(r["error"])[:200]}, status_code=502)
+        return JSONResponse({"ok": True})
+    except Exception as e:
+        return JSONResponse({"error": str(e)[:200]}, status_code=503)
+
+
 app = Starlette(routes=[
     Route("/", index), Route("/api/state", state), Route("/api/feed", feed), Route("/api/report", report),
-    Route("/api/screen", screen), Route("/api/plugin", plugin), Route("/api/action/{kind}", action, methods=["POST"]),
+    Route("/api/screen", screen), Route("/remote", remote_page), Route("/api/rshot", rshot),
+    Route("/api/remote/{kind}", remote_input, methods=["POST"]), Route("/api/plugin", plugin), Route("/api/action/{kind}", action, methods=["POST"]),
 ])
 
 
