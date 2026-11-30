@@ -1,0 +1,66 @@
+"""Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?"""
+import json, sys, time, urllib.error, urllib.request
+
+port = int(sys.argv[1])
+url = f"http://127.0.0.1:{port}/mcp"
+token = None
+for line in open("/etc/jarvis-mcp.env"):
+    line = line.strip()
+    if line.startswith("export "):
+        line = line[7:]
+    if line.startswith("JARVIS_TOKEN="):
+        token = line.split("=", 1)[1].strip().strip('"').strip("'")
+if not token:
+    print("no JARVIS_TOKEN in /etc/jarvis-mcp.env"); sys.exit(1)
+hdr = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+       "Accept": "application/json, text/event-stream"}
+
+
+def rpc(method, params=None, id_=1):
+    body = {"jsonrpc": "2.0", "method": method}
+    if id_ is not None:
+        body["id"] = id_
+    if params is not None:
+        body["params"] = params
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=hdr, method="POST")
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = r.read().decode()
+    if not raw.strip():
+        return None
+    if raw.lstrip().startswith("{"):
+        return json.loads(raw)
+    for l in raw.splitlines():
+        if l.startswith("data:"):
+            return json.loads(l[5:])
+    return None
+
+
+deadline, last, init = time.time() + 25, None, None
+while time.time() < deadline:
+    try:
+        init = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                  "clientInfo": {"name": "jarvis-deploy-test", "version": "1"}})
+        break
+    except urllib.error.HTTPError as e:
+        print(f"server refused: HTTP {e.code} {e.read()[:200]!r}"); sys.exit(1)
+    except Exception as e:
+        last = e
+        time.sleep(1)
+else:
+    print(f"server never answered: {last}"); sys.exit(1)
+if not init or "result" not in init:
+    print(f"bad initialize reply: {str(init)[:300]}"); sys.exit(1)
+hdr["mcp-protocol-version"] = init["result"].get("protocolVersion", "2025-06-18")
+try:
+    rpc("notifications/initialized", id_=None)
+except Exception:
+    pass
+tl = rpc("tools/list", {}, 2)
+names = {t["name"] for t in tl["result"]["tools"]}
+missing = {"run_command", "read_file", "write_file", "mission_start", "stop_everything", "pc_screenshot"} - names
+if missing:
+    print(f"missing tools: {sorted(missing)}"); sys.exit(1)
+res = rpc("tools/call", {"name": "run_command", "arguments": {"command": "echo jarvis-ok"}}, 3)
+if "jarvis-ok" not in json.dumps(res):
+    print(f"run_command check failed: {json.dumps(res)[:300]}"); sys.exit(1)
+print(f"smoke test passed: {len(names)} tools, run_command works")
