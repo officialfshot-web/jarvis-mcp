@@ -57,7 +57,7 @@ except Exception:
     pass
 tl = rpc("tools/list", {}, 2)
 names = {t["name"] for t in tl["result"]["tools"]}
-missing = {"run_command", "read_file", "write_file", "mission_start", "stop_everything", "pc_screenshot"} - names
+missing = {"run_command", "read_file", "write_file", "mission_start", "stop_everything", "pc_screenshot", "lab_status"} - names
 if missing:
     print(f"missing tools: {sorted(missing)}"); sys.exit(1)
 res = rpc("tools/call", {"name": "run_command", "arguments": {"command": "echo jarvis-ok"}}, 3)

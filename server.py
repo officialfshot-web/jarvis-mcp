@@ -372,6 +372,63 @@ def mission_list() -> str:
 
 
 @mcp.tool()
+def lab_status() -> str:
+    """One short summary of the whole lab: VM health, Jarvis services, Proxmox nodes, router, internet, the PC,
+    missions, kill switch and today's errors. Use this first, instead of several commands, to check how things are."""
+    import shutil
+    import socket
+    out = []
+    try:
+        mem = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo")}
+        du = shutil.disk_usage("/")
+        up = float(open("/proc/uptime").read().split()[0])
+        out.append(f"VM: load {os.getloadavg()[0]:.1f} on {os.cpu_count()} cores, "
+                   f"mem {round(100 * (1 - mem['MemAvailable'] / mem['MemTotal']))}%, "
+                   f"disk {round(100 * du.used / du.total)}%, up {up / 3600:.0f}h")
+    except Exception as e:
+        out.append(f"VM: stats unavailable ({e})")
+    svcs = ["jarvis-mcp", "jarvis-hud", "jarvis-alerts", "cloudflared"]
+    st = subprocess.run(["systemctl", "is-active", *svcs], capture_output=True, text=True).stdout.split()
+    out.append("Services: " + ", ".join(f"{n} {s}" for n, s in zip(svcs, st)))
+
+    def probe(h, p):
+        t = time.perf_counter()
+        try:
+            with socket.create_connection((h, p), timeout=1.5):
+                return f"{(time.perf_counter() - t) * 1000:.0f}ms"
+        except OSError:
+            return "DOWN"
+
+    hosts = {"router": ("192.168.1.1", 8291), "pve1": ("192.168.1.114", 8006),
+             "pve2": ("192.168.1.115", 8006), "internet": ("1.1.1.1", 443)}
+    out.append("Network: " + ", ".join(f"{n} {probe(*hp)}" for n, hp in hosts.items()))
+    if KILL.exists():
+        out.append("PC: control off (kill switch ON)")
+    else:
+        r = _pc("/ping", {}, timeout=4)
+        out.append(f"PC: online ({r.get('host', '?')})" if r.get("ok") else f"PC: offline - {str(r.get('error', ''))[:80]}")
+    ms = []
+    if MISSIONS.exists():
+        for d in MISSIONS.iterdir():
+            try:
+                ms.append(_mission(d.name))
+            except Exception:
+                pass
+    run = [m for m in ms if m.get("status") in ("queued", "running")]
+    out.append(f"Missions: {len(run)} running"
+               + (f" ({run[0].get('id')}: {str(run[0].get('name', ''))[:40]})" if run else "") + f", {len(ms)} total")
+    today, errs, last = time.strftime("%Y-%m-%d"), 0, ""
+    if ERR_LOG.exists():
+        for l in ERR_LOG.read_text(errors="ignore").splitlines():
+            if l.startswith("===== "):
+                errs += l[6:16] == today
+                last = l[6:].strip(" =")[:80]
+    out.append(f"Errors today: {errs}" + (f" (last: {last})" if last else ""))
+    out.append("Kill switch: " + ("ON" if KILL.exists() else "off"))
+    return "\n".join(out)
+
+
+@mcp.tool()
 def publish_app(name: str, port: int) -> str:
     """Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, port 9000-9499) online at
     https://<name>.example.com. Only the owner can open it: Cloudflare asks for their email login."""
