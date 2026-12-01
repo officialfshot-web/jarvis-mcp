@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 
 PORT = 9333
@@ -29,7 +30,8 @@ def ubol_on() -> bool:
 
 
 def out(msg: str, code: int = 0):
-    print(msg[:200], flush=True)
+    # the PC agent decodes output with the console code page: ASCII survives (e accent -> e, emoji dropped)
+    print(unicodedata.normalize("NFKD", msg).encode("ascii", "ignore").decode()[:200], flush=True)
     os._exit(code)  # skip Playwright teardown: the browser must stay open
 
 
