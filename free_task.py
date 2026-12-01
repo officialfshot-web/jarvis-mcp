@@ -23,6 +23,7 @@ MAX_STEPS = 15
 ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
 AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running and lands in last_result()
 RAW_SECONDS = 30
+BUSY = threading.Lock()  # one AI job at a time (a repeated call used to start a second copy)
 PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used to eat 150s here)
 RAW_CMD = re.compile(r"^\s*(?:[&.$]|[a-z]+-[a-z]+\b|(?:ping|ipconfig|dir|ls|cd|echo|cat|winget|git|py|python|"
                      r"npm|node|tasklist|taskkill|whoami|hostname|systeminfo|netstat|nslookup|curl|choco)\b)", re.I)
@@ -621,8 +622,8 @@ def register(mcp, pc, kill: Path):
                     _log(f"[{tid}] #{steps_run} {kind} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: "
                          f"{json.dumps(step)[:200]} -> {_trim(out, 200)!r}")
                     results.append(f"step {steps_run} ({kind}) {'ok' if ok else 'FAILED'}: {_trim(out, 300)}")
-                    if not ok:
-                        break
+                    if not ok or kind == "locate":
+                        break  # after locate, replan so clicks use the coordinates it found
                     continue
                 if kind == "recipe":
                     name = re.sub(r"[^A-Za-z0-9_-]", "", str(step.get("name", "")))
@@ -712,8 +713,16 @@ def register(mcp, pc, kill: Path):
     def dispatch(goal: str, raw: bool) -> str:
         if raw or RAW_CMD.match(goal):
             return raw_run(goal)
+        if not BUSY.acquire(blocking=False):
+            return "busy: another AI job is running; check last_result() shortly"
         box: list = []
-        th = threading.Thread(target=lambda: box.append(_run(goal)), daemon=True)
+
+        def go():
+            try:
+                box.append(_run(goal))
+            finally:
+                BUSY.release()
+        th = threading.Thread(target=go, daemon=True)
         th.start()
         th.join(AI_SECONDS)
         return box[0] if box else f"still running after {AI_SECONDS}s (build job); check last_result() later"
