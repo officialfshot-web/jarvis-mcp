@@ -137,6 +137,57 @@ def weather_route(req):
     return JSONResponse(weather())
 
 
+# ---------------------------------------------------------------- /api/lab
+LAB_NODES = (("pve1", "192.168.1.114"), ("pve2", "192.168.1.115"))
+_lab = {"t": 0.0, "last": None, "cpu": None}
+_lab_lock = threading.Lock()
+
+
+def _tcp_ms(ip, port=8006, timeout=0.6):
+    import socket
+    t = time.time()
+    try:
+        with socket.create_connection((ip, port), timeout=timeout):
+            return round((time.time() - t) * 1000, 1)
+    except OSError:
+        return None
+
+
+def lab() -> dict:
+    with _lab_lock:
+        if _lab["last"] and time.time() - _lab["t"] < 4:
+            return _lab["last"]
+        with open("/proc/stat") as f:
+            v = list(map(int, f.readline().split()[1:]))
+        tot, idle = sum(v), v[3] + v[4]
+        prev, _lab["cpu"] = _lab["cpu"], (tot, idle)
+        cpu = round(100 * (1 - (idle - prev[1]) / (tot - prev[0])), 1) if prev and tot > prev[0] else None
+        mem = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, val = line.split(":", 1)
+                mem[k] = int(val.split()[0])
+        st = os.statvfs("/")
+        with open("/proc/uptime") as f:
+            up = float(f.read().split()[0])
+        nodes = []
+        for name, ip in LAB_NODES:
+            ms = _tcp_ms(ip)
+            nodes.append({"name": name, "ip": ip, "online": ms is not None, "ms": ms})
+        vm = {"name": "jarvis", "ip": "192.168.1.120", "online": True, "cpu": cpu,
+              "mem": round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1),
+              "mem_total_gb": round(mem["MemTotal"] / 1048576, 1),
+              "disk": round(100 * (1 - st.f_bavail / st.f_blocks), 1),
+              "uptime_s": int(up), "load": round(os.getloadavg()[0], 2), "cpus": os.cpu_count()}
+        _lab["last"] = {"nodes": nodes, "vm": vm, "services": health()["services"]}
+        _lab["t"] = time.time()
+        return _lab["last"]
+
+
+def lab_route(req):
+    return JSONResponse(lab(), headers={"Cache-Control": "no-store"})
+
+
 # ---------------------------------------------------------------- /api/net
 
 GEO_DIR = HERE / "data" / "geoip"
@@ -367,5 +418,5 @@ def net_route(req):
     return JSONResponse(net(), headers={"Cache-Control": "no-store"})
 
 
-ROUTES = [Route("/api/health", health_route), Route("/api/weather", weather_route), Route("/api/net", net_route),
+ROUTES = [Route("/api/health", health_route), Route("/api/weather", weather_route), Route("/api/net", net_route), Route("/api/lab", lab_route),
           Mount("/static", StaticFiles(directory=HERE / "static", check_dir=False), name="static")]

@@ -202,6 +202,7 @@ async function build() {
     });
   };
   setBeams(flows);
+  buildLab(b);
 
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -246,6 +247,7 @@ function render(now) {
     if (!bm.curve || !bm.line.visible) continue;
     bm.pulse.position.copy(bm.curve.getPoint(reduced ? 0.5 : (t * bm.speed + bm.speed) % 1));
   }
+  labTick(t);
   if (bloomOn) composer.render(); else renderer.render(scene, camera);
 }
 
@@ -297,7 +299,7 @@ function setupControls(el) {
   const poke = () => { ctl.last = performance.now(); if (reduced && typeof drawFrame === "function") drawFrame(); };
   el.addEventListener("pointerdown", e => {
     ctl.pts.set(e.pointerId, [e.clientX, e.clientY]); el.setPointerCapture(e.pointerId);
-    ctl.drag = true; ctl.x = e.clientX; ctl.y = e.clientY; el.style.cursor = "grabbing";
+    ctl.drag = true; ctl.x = e.clientX; ctl.y = e.clientY; ctl.sx = e.clientX; ctl.sy = e.clientY; el.style.cursor = "grabbing";
     if (ctl.pts.size === 2) { const [p, q] = [...ctl.pts.values()]; ctl.pinch = Math.hypot(p[0] - q[0], p[1] - q[1]); }
     poke();
   });
@@ -315,8 +317,144 @@ function setupControls(el) {
     }
     poke();
   });
-  const up = e => { ctl.pts.delete(e.pointerId); ctl.pinch = 0; if (!ctl.pts.size) { ctl.drag = false; el.style.cursor = "grab"; } };
+  const up = e => { const tap = e.type === "pointerup" && ctl.pts.size === 1 && Math.hypot(e.clientX - ctl.sx, e.clientY - ctl.sy) < 6; ctl.pts.delete(e.pointerId); ctl.pinch = 0; if (!ctl.pts.size) { ctl.drag = false; el.style.cursor = "grab"; } if (tap) onPick(e); };
   el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
   el.addEventListener("wheel", e => { e.preventDefault(); ctl.zoom = Math.max(0.3, Math.min(1.8, ctl.zoom * Math.exp(e.deltaY * 0.001))); poke(); }, { passive: false });
   el.addEventListener("dblclick", () => { ctl.yaw = 0; ctl.pitch = 0; ctl.zoom = 1; poke(); });
+}
+
+
+/* ---------- lab hologram: floating nodes with live rings, click or tap for info cards ---------- */
+const labNodes = [], labPick = [];
+let labData = null, labCard = null;
+
+function textSprite(w = 320, h = 80) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const tex = new THREE.CanvasTexture(c);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  s.scale.set((w / h) * 1.1, 1.1, 1); s.userData.c = c; s.userData.tex = tex;
+  return s;
+}
+function drawText(s, top, bottom, color) {
+  const c = s.userData.c, g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  g.textAlign = "center"; g.fillStyle = color; g.shadowColor = color; g.shadowBlur = 12;
+  g.font = "600 30px ui-monospace, Consolas, monospace"; g.fillText(top, c.width / 2, 34);
+  g.font = "22px ui-monospace, Consolas, monospace"; g.globalAlpha = 0.85; g.fillText(bottom, c.width / 2, 68); g.globalAlpha = 1;
+  s.userData.tex.needsUpdate = true;
+}
+function arc(mesh, frac, r0, r1) {
+  const f = Math.max(0.002, Math.min(1, frac || 0));
+  mesh.geometry.dispose();
+  mesh.geometry = new THREE.RingGeometry(r0, r1, 64, 1, Math.PI / 2 - f * Math.PI * 2, f * Math.PI * 2);
+}
+function buildLab(b) {
+  const spots = { pve1: [-5, 7, 1], pve2: [5, 7, 1], jarvis: [0, 11, -1] };
+  for (const [name, [dx, y, dz]] of Object.entries(spots)) {
+    const g = new THREE.Group(); g.position.set(b.x + dx, y, b.z + dz);
+    const core = new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(name === "jarvis" ? 1.3 : 1, 1)),
+      new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.85 }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture("95,227,255"), blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.scale.setScalar(3);
+    const face = new THREE.Group();
+    const mk = (col, op) => new THREE.Mesh(new THREE.RingGeometry(1, 1.1, 8),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }));
+    const cpuBg = mk(AMBER, 0.12), cpu = mk(AMBER, 0.95), ramBg = mk(CYAN, 0.12), ram = mk(CYAN, 0.95);
+    arc(cpuBg, 1, 1.7, 1.85); arc(ramBg, 1, 2.0, 2.12); arc(cpu, 0, 1.7, 1.85); arc(ram, 0, 2.0, 2.12);
+    face.add(cpuBg, cpu, ramBg, ram);
+    const label = textSprite(); label.position.set(0, -2.9, 0); drawText(label, name.toUpperCase(), "linking...", "#5fe3ff");
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(2.3, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.userData.node = name;
+    g.add(core, glow, face, label, hit);
+    const tether = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(b.x, 0.4, b.z), g.position.clone()]),
+      new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.25 }));
+    scene.add(g, tether);
+    labNodes.push({ name, g, core, face, cpu, ram, label, glow, tether, baseY: y });
+    labPick.push(hit);
+  }
+  const home = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  home.position.set(b.x, 0.6, b.z); home.userData.node = "home"; scene.add(home); labPick.push(home);
+  pollLab(); setInterval(() => { if (active()) pollLab(); }, 5000);
+}
+async function pollLab() {
+  try { const r = await fetch("/api/lab", { cache: "no-store" }); if (!r.ok) throw 0; labData = await r.json(); } catch { labData = null; }
+  for (const n of labNodes) {
+    const d = !labData ? null : n.name === "jarvis" ? labData.vm : labData.nodes.find(x => x.name === n.name);
+    const on = !!(d && d.online), col = on ? "#5fe3ff" : "#ff5f5f";
+    n.core.material.color.set(on ? CYAN : 0xff5f5f); n.tether.material.color.set(on ? CYAN : 0xff5f5f);
+    n.glow.material.color.set(on ? 0xffffff : 0xff5f5f);
+    if (n.name === "jarvis" && d) {
+      arc(n.cpu, (d.cpu || 0) / 100, 1.7, 1.85); arc(n.ram, (d.mem || 0) / 100, 2.0, 2.12);
+      drawText(n.label, "JARVIS", `CPU ${d.cpu ?? "--"}%  RAM ${d.mem}%`, col);
+    } else {
+      arc(n.cpu, on ? 1 : 0, 1.7, 1.85); arc(n.ram, on ? 1 : 0, 2.0, 2.12);
+      n.cpu.material.opacity = n.ram.material.opacity = on ? 0.35 : 0.95;
+      drawText(n.label, n.name.toUpperCase(), d ? (on ? `ONLINE  ${d.ms} ms` : "OFFLINE") : "NO SIGNAL", col);
+    }
+  }
+  if (labCard && labCard.dataset.node) showCard(labCard.dataset.node, true);
+  if (reduced) drawFrame();
+}
+function labTick(t) {
+  for (const n of labNodes) {
+    n.face.quaternion.copy(camera.quaternion);
+    n.core.rotation.y = t * 0.4; n.core.rotation.x = t * 0.15;
+    n.g.position.y = n.baseY + Math.sin(t * 1.2 + n.baseY) * 0.25;
+  }
+}
+function onPick(e) {
+  if (!camera) return;
+  const r = canvas.getBoundingClientRect();
+  const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const ray = new THREE.Raycaster(); ray.setFromCamera(v, camera);
+  const hit = ray.intersectObjects(labPick, false)[0];
+  if (hit) showCard(hit.object.userData.node); else hideCard();
+}
+function fmtUp(s) { if (s == null) return "--"; const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return `${d}d ${h}h ${m}m`; }
+function hideCard() { if (labCard) { labCard.remove(); labCard = null; } }
+async function showCard(node, refresh) {
+  const d = labData || {};
+  let title, list;
+  if (node === "jarvis") {
+    const v = d.vm || {};
+    title = "JARVIS // AI CORE VM";
+    list = [["Status", v.online ? "ONLINE" : "UNKNOWN"], ["IP", v.ip], ["CPU", `${v.cpu ?? "--"}% of ${v.cpus} cores`],
+      ["RAM", `${v.mem}% of ${v.mem_total_gb} GB`], ["Disk", `${v.disk}%`], ["Load", v.load], ["Uptime", fmtUp(v.uptime_s)]];
+  } else if (node === "home") {
+    const w = await fetch("/api/weather", { cache: "no-store" }).then(r => r.json()).catch(() => ({}));
+    title = "HOME BASE // Home City";
+    list = [["Weather", w.ok ? `${Math.round(w.temp_f)}°F  ${w.label}` : "unavailable"], ["Feels like", w.ok ? `${Math.round(w.feels_f)}°F` : "--"],
+      ["Humidity", w.humidity != null ? `${w.humidity}%` : "--"], ...Object.entries(d.services || {}).map(([k, s]) => [k, String(s).toUpperCase()])];
+  } else {
+    const n = (d.nodes || []).find(x => x.name === node) || {};
+    title = `${node.toUpperCase()} // PROXMOX NODE`;
+    list = [["Status", n.online ? "ONLINE" : "OFFLINE"], ["IP", n.ip], ["Latency", n.ms != null ? `${n.ms} ms` : "--"], ["Cluster", "homelab"], ["CPU / RAM", "needs Proxmox API token"]];
+  }
+  const fresh = !labCard;
+  if (fresh) {
+    labCard = document.createElement("div");
+    Object.assign(labCard.style, { position: "absolute", top: "16px", right: "16px", width: "280px", padding: "14px 16px", zIndex: 5,
+      background: "rgba(0,12,22,.86)", border: "1px solid rgba(95,227,255,.55)", boxShadow: "0 0 28px rgba(95,227,255,.28), inset 0 0 18px rgba(95,227,255,.08)",
+      color: "#cfefff", font: "13px/1.6 ui-monospace, Consolas, monospace", letterSpacing: ".04em", backdropFilter: "blur(4px)",
+      transition: "opacity .25s ease, transform .25s ease", opacity: 0, transform: "translateX(24px)" });
+    const host = canvas.parentElement;
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    host.appendChild(labCard);
+    requestAnimationFrame(() => { if (labCard) { labCard.style.opacity = 1; labCard.style.transform = "none"; } });
+  }
+  if (!fresh && refresh && labCard.dataset.node !== node) return;
+  labCard.dataset.node = node;
+  const head = document.createElement("div");
+  Object.assign(head.style, { display: "flex", justifyContent: "space-between", color: "#5fe3ff", fontWeight: 600, marginBottom: "8px", borderBottom: "1px solid rgba(95,227,255,.3)", paddingBottom: "6px" });
+  const t = document.createElement("span"); t.textContent = title;
+  const x = document.createElement("span"); x.textContent = "×"; x.style.cursor = "pointer"; x.onclick = hideCard;
+  head.append(t, x);
+  const rowsEl = list.map(([k, val]) => {
+    const row = document.createElement("div"); row.style.display = "flex"; row.style.justifyContent = "space-between";
+    const kk = document.createElement("span"); kk.textContent = k; kk.style.color = "rgba(207,239,255,.6)";
+    const vv = document.createElement("span"); vv.textContent = val ?? "--";
+    if (/ONLINE|ACTIVE/.test(String(val))) vv.style.color = "#7dffb0"; else if (/OFFLINE|FAILED|INACTIVE/.test(String(val))) vv.style.color = "#ff5f5f";
+    row.append(kk, vv); return row;
+  });
+  labCard.replaceChildren(head, ...rowsEl);
 }
