@@ -22,6 +22,8 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
+import hud_ext
+
 MISSIONS = Path("/home/jarvis/missions")
 HERE = Path(__file__).parent
 TOKEN = os.environ["JARVIS_TOKEN"]
@@ -115,8 +117,12 @@ def lab() -> dict:
     return _lab["data"]
 
 
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'")
+
+
 async def index(req):
-    return FileResponse(HERE / "hud.html")
+    return FileResponse(HERE / "hud.html", headers={"Content-Security-Policy": CSP})
 
 
 def state(req):  # sync: Starlette runs it in a thread, so the network probes don't block the loop
@@ -321,6 +327,7 @@ app = Starlette(routes=[
     Route("/", index), Route("/api/state", state), Route("/api/feed", feed), Route("/api/report", report),
     Route("/api/screen", screen), Route("/remote", remote_page), Route("/api/rshot", rshot),
     Route("/api/remote/{kind}", remote_input, methods=["POST"]), Route("/api/plugin", plugin), Route("/api/action/{kind}", action, methods=["POST"]),
+    *hud_ext.ROUTES,
 ])
 
 

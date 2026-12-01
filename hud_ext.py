@@ -1,0 +1,345 @@
+"""Read-only HUD extras: Jarvis service health, Home City weather, /static and /api/net (country-level flows).
+
+Both handlers are sync, so Starlette runs them in its threadpool; each keeps a lock and a small cache.
+Stdlib only (plus Starlette for the route objects).
+"""
+import hashlib
+import http.client
+import ipaddress
+import json
+import math
+import os
+import ssl
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from array import array
+from base64 import b64encode
+from bisect import bisect_right
+from pathlib import Path
+
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+HERE = Path(__file__).resolve().parent
+
+SERVICES = ("jarvis-mcp", "jarvis-hud", "jarvis-alerts.timer", "cloudflared")
+ERROR_LOG = "/home/jarvis/work/logs/jarvis-errors.log"
+HEALTH_TTL = 10
+
+WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude=0.0&longitude=0.0"
+               "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m"
+               "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto")
+WEATHER_TTL = 600
+WEATHER_TIMEOUT = 4
+WEATHER_RETRY = 60
+
+# WMO weather codes, as Open-Meteo documents them
+WMO = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Freezing fog",
+       51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle",
+       61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain",
+       71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Rain showers", 81: "Rain showers",
+       82: "Heavy showers", 85: "Snow showers", 86: "Snow showers", 95: "Thunderstorm", 96: "Thunderstorm, hail",
+       99: "Thunderstorm, hail"}
+
+_health_lock = threading.Lock()
+_health = {"t": 0.0, "services": {}}
+_weather_lock = threading.Lock()
+_weather = {"t": 0.0, "last": None}
+
+
+def service_state(unit: str) -> str:
+    try:
+        r = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=3)
+        return r.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def errors_today(path: str = ERROR_LOG, today: str | None = None):
+    """Count today's '===== YYYY-MM-DD ...' headers (same rule as the command center's collect.errors())."""
+    today = today or time.strftime("%Y-%m-%d")
+    try:
+        with open(path, errors="ignore") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return 0
+    except Exception:
+        return None
+    return sum(1 for line in lines if line.startswith("===== ") and line[6:16] == today)
+
+
+def health() -> dict:
+    with _health_lock:
+        if time.time() - _health["t"] > HEALTH_TTL:
+            _health.update(t=time.time(), services={u: service_state(u) for u in SERVICES})
+        services = dict(_health["services"])
+    return {"services": services, "errors_today": errors_today()}
+
+
+def fetch_weather() -> dict:
+    with urllib.request.urlopen(WEATHER_URL, timeout=WEATHER_TIMEOUT) as r:
+        cur = json.loads(r.read())["current"]
+    code = int(cur["weather_code"])
+    return {"ok": True, "temp_f": cur["temperature_2m"], "feels_f": cur["apparent_temperature"],
+            "humidity": cur["relative_humidity_2m"], "wind_mph": cur["wind_speed_10m"], "code": code,
+            "label": WMO.get(code, "Unknown"), "updated": cur.get("time")}
+
+
+def weather() -> dict:
+    with _weather_lock:
+        if time.time() - _weather["t"] > WEATHER_TTL:
+            try:
+                _weather["last"] = fetch_weather()
+                _weather["t"] = time.time()
+            except Exception:
+                if _weather["last"] is not None:
+                    _weather["last"] = {**_weather["last"], "ok": False, "stale": True}
+                _weather["t"] = time.time() - WEATHER_TTL + WEATHER_RETRY  # retry a failure sooner than the TTL
+        return dict(_weather["last"]) if _weather["last"] else {"ok": False}
+
+
+def health_route(req):
+    return JSONResponse(health())
+
+
+def weather_route(req):
+    return JSONResponse(weather())
+
+
+# ---------------------------------------------------------------- /api/net
+
+GEO_DIR = HERE / "data" / "geoip"
+MAP_FILE = HERE / "static" / "data" / "sa_map.json"
+NET_TTL = 5
+MAX_FLOWS = 12
+ROUTER_TIMEOUT = 2      # per socket operation
+ROUTER_DEADLINE = 3     # whole router request: connect, TLS, response and body
+ROUTER_MAX_BODY = 8 * 2**20
+LAN_NET = ipaddress.ip_network("192.168.1.0/24")
+ROUTER_ENV = ("MIKROTIK_HOST", "MIKROTIK_USER", "MIKROTIK_PASSWORD", "MIKROTIK_CERT_SHA256")
+PROC_TCP = ("/proc/net/tcp", "/proc/net/tcp6")
+
+_net_lock = threading.Lock()
+_net = {"t": 0.0, "last": None}
+_geo = {}
+
+
+def log(msg: str):
+    print(f"hud_ext: {msg[:200]}", file=sys.stderr)
+
+
+def global_ip(text: str):
+    """ipaddress object if text is a global unicast address (IPv4-mapped IPv6 unwrapped), else None."""
+    try:
+        ip = ipaddress.ip_address(text.strip())
+    except ValueError:
+        return None
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip if ip.is_global and not ip.is_multicast else None
+
+
+def _proc_addr(hexaddr: str):
+    raw = bytes.fromhex(hexaddr)
+    if len(raw) == 4:
+        return str(ipaddress.IPv4Address(raw[::-1]))
+    # tcp6: four 32-bit words, each in host (little-endian) order
+    return str(ipaddress.IPv6Address(b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4))))
+
+
+def parse_proc_tcp(text: str) -> set:
+    """Remote global addresses of ESTABLISHED (01) sockets in a /proc/net/tcp{,6} dump, deduplicated."""
+    out = set()
+    for line in text.splitlines()[1:]:
+        f = line.split()
+        if len(f) < 4 or f[3] != "01":
+            continue
+        try:
+            ip = global_ip(_proc_addr(f[2].split(":")[0]))
+        except ValueError:
+            continue
+        if ip is not None:
+            out.add(ip)
+    return out
+
+
+def local_conns() -> list:
+    ips = set()
+    for path in PROC_TCP:
+        try:
+            with open(path) as fh:
+                ips |= parse_proc_tcp(fh.read())
+        except OSError:
+            pass
+    return list(ips)
+
+
+def _strip_port(addr: str) -> str:
+    addr = addr.strip()
+    if addr.startswith("["):
+        return addr[1:].split("]")[0]
+    return addr.rsplit(":", 1)[0] if addr.count(":") == 1 else addr
+
+
+def router_conns(env) -> list:
+    """Destinations of LAN-originated connections from the RouterOS REST API, with a pinned TLS cert.
+
+    Raises on any failure (missing env, bad pin, timeout, bad JSON). Basic auth is only sent after the pin matches.
+    """
+    host, user, pw, pin = (env.get(k, "") for k in ROUTER_ENV)
+    if not (host and user and pw and pin):
+        raise LookupError("router env incomplete")
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # self-signed router cert; trust comes from the sha256 pin below
+    deadline = time.monotonic() + ROUTER_DEADLINE
+
+    def left():
+        r = deadline - time.monotonic()
+        if r <= 0:
+            raise TimeoutError("router deadline")
+        return min(r, ROUTER_TIMEOUT)
+
+    conn = http.client.HTTPSConnection(host, timeout=ROUTER_TIMEOUT, context=ctx)
+    try:
+        conn.connect()
+        conn.sock.settimeout(left())
+        der = conn.sock.getpeercert(binary_form=True) or b""
+        if hashlib.sha256(der).hexdigest() != pin.replace(":", "").strip().lower():
+            raise PermissionError("router cert pin mismatch")
+        auth = b64encode(f"{user}:{pw}".encode()).decode()
+        conn.request("GET", "/rest/ip/firewall/connection?.proplist=dst-address,src-address",
+                     headers={"Authorization": "Basic " + auth, "Accept": "application/json"})
+        conn.sock.settimeout(left())
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise ConnectionError(f"router http {resp.status}")
+        body = bytearray()
+        while True:  # read in chunks so a slow-dripping router cannot exceed the deadline
+            conn.sock.settimeout(left())
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            body += chunk
+            if len(body) > ROUTER_MAX_BODY:
+                raise ValueError("router body too large")
+        left()
+        rows = json.loads(bytes(body))
+    finally:
+        conn.close()
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        try:
+            src = ipaddress.ip_address(_strip_port(str(row.get("src-address", ""))))
+        except ValueError:
+            continue
+        dst = global_ip(_strip_port(str(row.get("dst-address", ""))))
+        if src in LAN_NET and dst is not None:
+            out.append(dst)
+    return out
+
+
+def geo_table():
+    """Lazy-load data/geoip/ipv4.bin into (starts, ends, ccs) and centroids.json."""
+    if not _geo:
+        starts, ends, ccs = array("I"), array("I"), bytearray()
+        try:
+            raw = (GEO_DIR / "ipv4.bin").read_bytes()
+            for s, e, cc in struct.iter_unpack(">II2s", raw):
+                starts.append(s)
+                ends.append(e)
+                ccs += cc
+            cents = json.loads((GEO_DIR / "centroids.json").read_text())
+        except (OSError, ValueError, struct.error) as e:
+            log(f"geoip unavailable: {type(e).__name__}")
+            cents = {}
+        _geo.update(starts=starts, ends=ends, ccs=bytes(ccs), cents=cents)
+    return _geo
+
+
+def lookup_cc(ip, table=None):
+    """Two-letter country code for an IPv4 address, or None (IPv6 and misses are unlocated)."""
+    t = table or geo_table()
+    if ip.version != 4:
+        return None
+    n = int(ip)
+    i = bisect_right(t["starts"], n) - 1
+    if i < 0 or n > t["ends"][i]:
+        return None
+    return t["ccs"][2 * i:2 * i + 2].decode("ascii")
+
+
+def beacon():
+    try:
+        b = json.loads(MAP_FILE.read_text())["beacon"]
+        return float(b["lat"]), float(b["lon"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0, 0.0
+
+
+def bearing_km(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
+    dlo = lo2 - lo1
+    y = math.sin(dlo) * math.cos(la2)
+    x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(dlo)
+    brg = (math.degrees(math.atan2(y, x)) + 360) % 360
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin(dlo / 2) ** 2
+    return round(brg, 1), round(2 * 6371.0 * math.asin(math.sqrt(min(1.0, h))))
+
+
+def aggregate(ips, source: str) -> dict:
+    t = geo_table()
+    home = beacon()
+    counts, unlocated = {}, 0
+    for ip in ips:
+        cc = lookup_cc(ip, t)
+        if cc and cc in t["cents"]:
+            counts[cc] = counts.get(cc, 0) + 1
+        else:
+            unlocated += 1
+    flows = []
+    for cc, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_FLOWS]:
+        lat, lon, name = t["cents"][cc][:3]
+        brg, km = bearing_km(home, (lat, lon))
+        flows.append({"cc": cc, "name": str(name), "lat": lat, "lon": lon, "bearing": brg, "km": km, "count": n})
+    return {"source": source, "router_link": "online" if source == "router" else "offline",
+            "updated": int(time.time()), "total": len(ips), "unlocated": unlocated, "flows": flows}
+
+
+def net_snapshot(env=None) -> dict:
+    env = os.environ if env is None else env
+    if all(env.get(k) for k in ROUTER_ENV):
+        try:
+            return aggregate(router_conns(env), "router")
+        except Exception as e:  # never echo the error to the client
+            log(f"router link offline: {type(e).__name__}")
+    return aggregate(local_conns(), "local")
+
+
+def net() -> dict:
+    """Cached snapshot. Only one caller refreshes at a time; others get the last result (or a local one) at once."""
+    last = _net["last"]
+    if last is not None and time.time() - _net["t"] <= NET_TTL:
+        return last
+    if not _net_lock.acquire(blocking=False):  # a refresh (maybe a slow router) is in flight
+        return last if last is not None else aggregate(local_conns(), "local")
+    try:
+        if _net["last"] is None or time.time() - _net["t"] > NET_TTL:
+            _net["last"] = net_snapshot()
+            _net["t"] = time.time()
+        return _net["last"]
+    finally:
+        _net_lock.release()
+
+
+def net_route(req):
+    return JSONResponse(net(), headers={"Cache-Control": "no-store"})
+
+
+ROUTES = [Route("/api/health", health_route), Route("/api/weather", weather_route), Route("/api/net", net_route),
+          Mount("/static", StaticFiles(directory=HERE / "static", check_dir=False), name="static")]
