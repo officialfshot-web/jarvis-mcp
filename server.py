@@ -42,8 +42,9 @@ What you can do through Jarvis:
   (tests a copy, swaps it in or rolls back). Never restart jarvis-mcp directly.
 - Their PC: see the screen (pc_screenshot), click, type, press keys, scroll, run PowerShell. Prefer pc_run_powershell
   to open apps or URLs; screenshot only when you must see the screen (default width 800; 1280 only for small click targets).
-- Jobs on the PC: free_task(goal) hands a whole job to free models (Groq/Gemini) that run PowerShell steps;
-  it costs no Claude usage and returns one line. Prefer it over many pc_* calls.
+- Jobs on the PC: free_task(goal) hands a whole job to free models (Gemini/Groq): it builds files (pages, apps,
+  scripts) and opens them in Chrome, or runs PowerShell steps. No Claude usage, returns one line; last_result()
+  gives details. Prefer it over many pc_* calls.
 - Apps on the VM go live at https://<name>.example.com behind the user's login (publish_app, list_apps, unpublish_app).
 - Emergency: stop_everything stops PC control and any running jobs (only the user can resume, in the HUD).
 The HUD is https://hud.example.com (PC screen, lab health, approvals). The lab self-heals and backs up
