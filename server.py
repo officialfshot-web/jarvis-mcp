@@ -257,7 +257,7 @@ def pc_run_powershell(command: str, timeout: int = 120) -> str:
     return _clip(f"exit code: {r['exit_code']}\n--- stdout ---\n{r['stdout']}\n--- stderr ---\n{r['stderr']}")
 
 
-# --- Missions: an autonomous Claude Code team (architect, builder, tester, security, ops) ---
+# --- Legacy mission state: the Claude mission runner is removed; stop_everything still stops any leftover unit ---
 MISSIONS = Path("/home/jarvis/missions")
 MISSIONS_PER_DAY = int(os.environ.get("JARVIS_MISSIONS_PER_DAY", "5"))
 MISSION_MAX_MINUTES = int(os.environ.get("JARVIS_MISSION_MAX_MINUTES", "120"))
@@ -335,6 +335,7 @@ def lab_status() -> str:
                 errs += l[6:16] == today
                 last = l[6:].strip(" =")[:80]
     out.append(f"Errors today: {errs}" + (f" (last: {last})" if last else ""))
+    out.append(free_task.stats_line())
     out.append("Kill switch: " + ("ON" if KILL.exists() else "off"))
     return "\n".join(out)
 

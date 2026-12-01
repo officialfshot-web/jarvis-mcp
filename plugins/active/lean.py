@@ -37,15 +37,6 @@ def _short(r: dict, keep: int = 300) -> str:
 
 def register(mcp):
     @mcp.tool()
-    def do_task(goal: str, raw: bool = False) -> str:
-        """Hand a whole job to the free-model worker on the user's PC: Gemini (or Groq) writes the prompt and
-        Devin Desktop does the work. Returns one short line. raw=True sends the goal to Devin as-is with no AI.
-        Prefer this over many pc_* calls to save usage."""
-        g = goal.replace("'", "''")
-        flag = " -Raw" if raw else ""
-        return _short(_ps(f"& \"{WORKER}\\worker.ps1\" '{g}'{flag} 2>&1 | Select-Object -Last 1", 180))
-
-    @mcp.tool()
     def pc_lean(command: str, timeout: int = 120) -> str:
         """Run PowerShell on the user's PC and get back only a short result (last 300 chars, or a short error).
         Use instead of pc_run_powershell unless the full output is truly needed."""

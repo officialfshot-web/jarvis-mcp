@@ -16,6 +16,7 @@ MAX_STEPS = 15
 MAX_SECONDS = 300
 FEED_CHARS = 500
 LOG = Path.home() / "jarvis" / "logs" / "free_task.log"
+STATS = LOG.with_name("free_task_stats.json")
 WORKER = r"$env:USERPROFILE\jarvis-worker"
 GROQ_MODEL = os.environ.get("FREE_TASK_GROQ_MODEL", "llama-3.3-70b-versatile")
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
@@ -51,6 +52,30 @@ def _log(line: str) -> None:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
     except OSError:
         pass
+
+
+def _count(model: str, limited: bool = False) -> None:
+    """Bump today's call (and rate-limit) counters for a model. Keeps the last 14 days."""
+    try:
+        d = json.loads(STATS.read_text()) if STATS.exists() else {}
+        day = d.setdefault(time.strftime("%Y-%m-%d"), {})
+        day[model] = day.get(model, 0) + 1
+        if limited:
+            day[model + "_429"] = day.get(model + "_429", 0) + 1
+        STATS.parent.mkdir(parents=True, exist_ok=True)
+        STATS.write_text(json.dumps({k: d[k] for k in sorted(d)[-14:]}))
+    except (OSError, ValueError):
+        pass
+
+
+def stats_line() -> str:
+    """One line for lab_status: today's free-model calls and rate-limit hits."""
+    try:
+        day = json.loads(STATS.read_text()).get(time.strftime("%Y-%m-%d"), {}) if STATS.exists() else {}
+    except (OSError, ValueError):
+        day = {}
+    return (f"Free models today: Groq {day.get('groq', 0)} calls ({day.get('groq_429', 0)} rate-limited), "
+            f"Gemini {day.get('gemini', 0)} calls ({day.get('gemini_429', 0)} rate-limited)")
 
 
 def _blocked(cmd: str, goal: str) -> str | None:
@@ -101,7 +126,12 @@ def _ask(messages: list, state: dict, timeout: int) -> list:
     order = [("gemini", _gemini)] if state.get("groq_off") else [("groq", _groq), ("gemini", _gemini)]
     for name, fn in order:
         try:
-            text = fn(messages, timeout)
+            try:
+                text = fn(messages, timeout)
+            except urllib.error.HTTPError as e:
+                _count(name, limited=e.code == 429)
+                raise
+            _count(name)
             m = re.search(r"\{.*\}", text, re.DOTALL)
             data = json.loads(m.group(0) if m else text)
             steps = data.get("steps") if isinstance(data, dict) else data
@@ -142,12 +172,7 @@ def register(mcp, pc, kill: Path):
         text = f"exit {code}\n{out}" + (f"\nSTDERR: {err}" if err else "")
         return code in (0, None), text
 
-    @mcp.tool()
-    def free_task(goal: str) -> str:
-        """Do a whole job on the user's Windows PC using FREE models only (Groq Llama 3.3 70B, fallback Gemini
-        Flash): they plan PowerShell steps and saved recipes, Jarvis runs them and loops until done.
-        Uses no Claude usage. Max 15 steps / 5 minutes; destructive commands are blocked unless the goal says
-        'allow destructive'. Returns one short line. Prefer this over many pc_* calls."""
+    def _run(goal: str) -> str:
         t0 = time.time()
         tid = time.strftime("%H%M%S")
         _log(f"[{tid}] START goal={goal!r}")
@@ -217,3 +242,17 @@ def register(mcp, pc, kill: Path):
             messages.append({"role": "user", "content":
                              f"Results ({steps_run}/{MAX_STEPS} steps used, {int(MAX_SECONDS - (time.time() - t0))}s left):\n"
                              + "\n\n".join(results) + "\nNext steps, or done?"})
+
+    @mcp.tool()
+    def free_task(goal: str) -> str:
+        """Do a whole job on the user's Windows PC using FREE models only (Groq Llama 3.3 70B, fallback Gemini
+        Flash): they plan PowerShell steps and saved recipes, Jarvis runs them and loops until done.
+        Uses no Claude usage. Max 15 steps / 5 minutes; destructive commands are blocked unless the goal says
+        'allow destructive'. Returns one short line. Prefer this over many pc_* calls."""
+        return _run(goal)
+
+    @mcp.tool()
+    def do_task(goal: str) -> str:
+        """Same as free_task (kept for old prompts): hands a whole PC job to free models, zero Claude usage.
+        Returns one short line."""
+        return _run(goal)
