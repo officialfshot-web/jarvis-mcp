@@ -116,7 +116,9 @@ SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ON
   {"type": "locate", "what": "<thing on screen, e.g. 'the first video thumbnail on the YouTube homepage'>"}
       screenshots the screen and returns its center as x,y on a 0-1000 scale of the screen
   {"type": "click", "x": <0-1000>, "y": <0-1000>, "clicks": 1}   real mouse click in the user's desktop
-  {"type": "type", "text": "<text>"}   types into the focused field
+  {"type": "focus", "app": "<window title or program name>"}   brings that window to the front (launches it if needed)
+  {"type": "type", "app": "<window or program>", "text": "<text>", "enter": false}   focuses it, pastes text (newlines kept)
+  {"type": "type", "text": "<text>"}   types into whatever already has focus (prefer the app form above)
   {"type": "key", "keys": "<enter | space | k | ctrl+l | alt+tab ...>"}   presses a key or shortcut
   {"type": "wait", "seconds": <1-10>}
   {"type": "title"}   returns the title of the front window (use it to verify, e.g. a playing YouTube video's tab)
@@ -495,6 +497,21 @@ def register(mcp, pc, kill: Path):
         b = base64.b64encode((UI_PY + code).encode()).decode()
         return run_ps(f"py -c \"import base64;exec(base64.b64decode('{b}'))\" 2>&1", timeout)
 
+    def winctl(*args: str, timeout: int = 25) -> tuple[bool, str]:
+        """focus/type via %USERPROFILE%\\jarvis\\winctl.py in the user's session; it self-heals by relaunching the app."""
+        b = [a if a == "enter" else base64.b64encode(a.encode()).decode() for a in args[1:]]
+        ok, out = run_ps(f'py "$env:USERPROFILE\\jarvis\\winctl.py" {args[0]} {" ".join(b)} 2>&1', timeout)
+        line = out.strip().splitlines()[-1] if out.strip() else out
+        return ok and line.startswith("ok"), line
+
+    def ps_heal(cmd: str, timeout: int) -> tuple[bool, str]:
+        """Run PowerShell; if `python` is missing on the PC (only `py` works), retry once with py."""
+        ok, out = run_ps(cmd, timeout)
+        if not ok and re.search(r"\bpython3?\b", cmd) and re.search(r"Python was not found|python3?\S* is not recognized", out, re.I):
+            ok, out = run_ps(re.sub(r"\bpython3?\b", "py", cmd), timeout)
+            out = "(python not found, retried with py) " + out
+        return ok, out
+
     def ui(step: dict) -> tuple[bool, str]:
         k = step.get("type")
         if k == "url":
@@ -510,6 +527,10 @@ def register(mcp, pc, kill: Path):
         if k == "click":
             x, y, n = float(step.get("x", 500)), float(step.get("y", 500)), int(step.get("clicks", 1))
             return pyui(f"g.click(int({x}/1000*W),int({y}/1000*H),clicks={max(1, min(3, n))});print('clicked')")
+        if k == "focus":
+            return winctl("focus", str(step.get("app", "")))
+        if k == "type" and step.get("app"):
+            return winctl("type", str(step["app"]), str(step.get("text", "")), *(["enter"] if step.get("enter") else []))
         if k == "type":
             return pyui(f"g.write({str(step.get('text', ''))!r},interval=0.01);print('typed')", 60)
         if k == "key":
@@ -635,7 +656,7 @@ def register(mcp, pc, kill: Path):
                     return False, f"timed out after {steps_run} steps"
                 if kill.exists():
                     return False, f"stopped by kill switch after {steps_run} steps"
-                if kind in ("url", "click", "type", "key", "wait", "locate"):
+                if kind in ("url", "click", "type", "key", "wait", "locate", "focus"):
                     steps_run += 1
                     t1 = time.time()
                     ok, out = ui(step)
@@ -663,7 +684,7 @@ def register(mcp, pc, kill: Path):
                     results.append(f"step {steps_run} BLOCKED ({why}); choose a safer approach")
                     break
                 t1 = time.time()
-                ok, out = run_ps(cmd, int(min(60, left - 5)))
+                ok, out = ps_heal(cmd, int(min(60, left - 5)))
                 _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: {cmd[:300]!r} -> {_trim(out, 300)!r}")
                 results.append(f"step {steps_run} ({label}) {'ok' if ok else 'FAILED'}:\n{_trim(out)}")
                 if not ok:
@@ -720,6 +741,11 @@ def register(mcp, pc, kill: Path):
         if why:
             return f"failure: blocked ({why})"
         r = pc("/run", {"command": cmd, "timeout": RAW_SECONDS - 5}, timeout=RAW_SECONDS)
+        if re.search(r"\bpython3?\b", cmd) and re.search(r"Python was not found|is not recognized",
+                                                         str(r.get("stderr", "")) + str(r.get("stdout", ""))):
+            cmd = re.sub(r"\bpython3?\b", "py", cmd)  # self-heal: only the py launcher works on this PC
+            r = pc("/run", {"command": cmd, "timeout": RAW_SECONDS - 5}, timeout=RAW_SECONDS)
+            r["stdout"] = "(python not found, retried with py) " + str(r.get("stdout", ""))
         secs = time.time() - t0
         if "error" in r:
             line = f"failure: {r['error']}"
@@ -757,6 +783,18 @@ def register(mcp, pc, kill: Path):
         last_result() gives details. raw=True (or a goal that is a plain command) runs it as PowerShell at once (30s).
         UI work (click/type/keys/URLs) runs in the real desktop. AI jobs return within 120s."""
         return dispatch(goal, raw)
+
+    @mcp.tool()
+    def focus_app(name: str) -> str:
+        """Bring a window on the Lenovo to the front (title or program name, e.g. 'Claude', 'chrome', 'Notepad').
+        Launches it if not running, verifies it is in the foreground, retries by relaunching. One line."""
+        return winctl("focus", name)[1][:200]
+
+    @mcp.tool()
+    def type_into(app: str, text: str, enter: bool = False) -> str:
+        """Focus an app on the Lenovo, verify it is in front, paste text via the clipboard (newlines kept, the
+        clipboard is restored after) and press Enter only if enter=True. One line."""
+        return winctl("type", app, text, *(["enter"] if enter else []))[1][:200]
 
     @mcp.tool()
     def do_task(goal: str, raw: bool = False) -> str:
