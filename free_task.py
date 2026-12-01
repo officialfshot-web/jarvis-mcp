@@ -252,6 +252,8 @@ def _qwen(messages: list, timeout: int, json_mode: bool = True, max_tokens: int 
           temperature: float = 0.1) -> tuple[str, bool, int]:
     global QWEN_MODEL
     if not QWEN_MODEL:
+        if not os.environ.get("GROQ_API_KEY"):
+            raise RuntimeError("GROQ_API_KEY not set")
         r = urllib.request.Request("https://api.groq.com/openai/v1/models", headers={
             "Authorization": f"Bearer {os.environ.get('GROQ_API_KEY', '')}", "User-Agent": "jarvis-free-task/1.0"})
         with urllib.request.urlopen(r, timeout=10) as f:
