@@ -13,13 +13,20 @@ import base64
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 MAX_STEPS = 15
-ACTION_SECONDS = 300
+ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
+AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running and lands in last_result()
+RAW_SECONDS = 30
+PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used to eat 150s here)
+RAW_CMD = re.compile(r"^\s*(?:[&.$]|[a-z]+-[a-z]+\b|(?:ping|ipconfig|dir|ls|cd|echo|cat|winget|git|py|python|"
+                     r"npm|node|tasklist|taskkill|whoami|hostname|systeminfo|netstat|nslookup|curl|choco)\b)", re.I)
+UI_PY = "import pyautogui as g,sys;g.FAILSAFE=False;W,H=g.size();"  # click coords are 0-1000 of the screen
 BUILD_SECONDS = 900
 FEED_CHARS = 500
 CHUNK = 24000  # base64 chars per PowerShell call
@@ -78,13 +85,24 @@ SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ON
 {"steps": [STEP, ...]}  where each STEP is one of
   {"type": "ps", "command": "<one PowerShell command or short script>"}
   {"type": "recipe", "name": "<saved recipe name>", "args": "<text args or empty>"}
+  {"type": "url", "url": "<https://...>"}   opens it in the default browser on the user's desktop
+  {"type": "locate", "what": "<thing on screen, e.g. 'the first video thumbnail on the YouTube homepage'>"}
+      screenshots the screen and returns its center as x,y on a 0-1000 scale of the screen
+  {"type": "click", "x": <0-1000>, "y": <0-1000>, "clicks": 1}   real mouse click in the user's desktop
+  {"type": "type", "text": "<text>"}   types into the focused field
+  {"type": "key", "keys": "<enter | space | k | ctrl+l | alt+tab ...>"}   presses a key or shortcut
+  {"type": "wait", "seconds": <1-10>}
   {"type": "done", "ok": true|false, "summary": "<one line: what happened, plus any file path or URL>"}
 Rules:
-- Runs as the logged-in user, no admin, non-interactive: never wait for input, never open editors that block.
+- Runs as the logged-in user, no admin. url/locate/click/type/key act on the REAL interactive desktop (pyautogui):
+  use them for any UI work (never SendKeys/WScript tricks). locate before clicking anything whose position you
+  don't know; wait 3-5s after opening a page. ps steps must never wait for input or open blocking editors.
 - Return 1-3 steps at a time. After they run you get their output (trimmed) and plan the next ones.
 - Prefer a saved recipe when one fits. Use Start-Process to open apps or URLs.
 - Never format disks, delete system folders or registry keys, or reboot, unless the goal explicitly allows it.
 - When the goal is achieved (or impossible), send a single "done" step. Put any created file path or URL in summary.
+- To open any app, window or URL ALWAYS use Start-Process (e.g. Start-Process cmd.exe, Start-Process chrome.exe -ArgumentList URL). Never run interactive programs (cmd, powershell, notepad, python) directly; they block and hang the job.
+- To add a Chrome tab, pass a URL to chrome.exe so it opens in the existing window.
 """
 
 # Destructive patterns: blocked unless the goal contains "allow destructive".
@@ -230,6 +248,25 @@ def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: in
 PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini}
 
 
+def _locate(jpeg_b64: str, what: str) -> str:
+    """Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a 0-1000 scale."""
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+    prompt = (f"Find: {what}. Reply ONLY JSON {{\"found\": true|false, \"x\": <0-1000>, \"y\": <0-1000>, \"note\": \"<5 words>\"}}"
+              " where x,y is the CENTER of it, scaled 0-1000 across the image width/height.")
+    r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+              {"contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "image/jpeg", "data": jpeg_b64}},
+                                                       {"text": prompt}]}],
+               "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}},
+              {"x-goog-api-key": key}, 30)
+    _count("gemini", tokens=int(r.get("usageMetadata", {}).get("totalTokenCount", 0)))
+    d = _json("".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"] if not p.get("thought")))
+    if not d.get("found"):
+        return f"not found ({d.get('note', '')})"
+    return f"x={int(d['x'])} y={int(d['y'])} ({d.get('note', '')})"
+
+
 def _json(text: str) -> dict:
     """Parse a model's JSON reply, tolerating code fences and prose around it."""
     t = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text.strip())
@@ -259,7 +296,7 @@ def _new_job() -> dict:
 
 
 def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
-          temperature: float = 0.2) -> dict:
+          temperature: float = 0.2, cap: int = 600) -> dict:
     """Long JSON reply from the first provider that works, rotating on errors and skipping providers near
     their daily token cap. A 429 waits Retry-After (if <= 20s) and retries that provider once. Cut-off replies
     are continued and stitched (up to 3 times). Tokens and the provider used are recorded in job."""
@@ -276,7 +313,9 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
                     raise TimeoutError("out of time")
                 try:
                     # JSON mode only on a fresh reply: a continuation is a fragment, not an object
-                    text, cut, tok = fn(msgs, int(min(left, 600)), not out, MAX_OUT[name], temperature)
+                    t1 = time.time()
+                    text, cut, tok = fn(msgs, int(min(left, cap)), not out, MAX_OUT[name], temperature)
+                    _log(f"  {stage} {name} {time.time() - t1:.1f}s")
                 except urllib.error.HTTPError as e:
                     _count(name, limited=e.code == 429)
                     ra, msg = _http_err(e)
@@ -394,6 +433,39 @@ def register(mcp, pc, kill: Path):
         text = f"exit {code}\n{out}" + (f"\nSTDERR: {err}" if err else "")
         return code in (0, None), text
 
+    def pyui(code: str, timeout: int = 20) -> tuple[bool, str]:
+        """Run pyautogui code on the PC. The agent lives in the user's interactive session, so this is the real desktop."""
+        b = base64.b64encode((UI_PY + code).encode()).decode()
+        return run_ps(f"py -c \"import base64;exec(base64.b64decode('{b}'))\" 2>&1", timeout)
+
+    def ui(step: dict) -> tuple[bool, str]:
+        k = step.get("type")
+        if k == "url":
+            url = str(step.get("url", ""))
+            if not url.lower().startswith(("http://", "https://")):
+                return False, "url must start with http(s)://"
+            return run_ps(f"Start-Process '{url.replace(chr(39), '%27')}'", 15)
+        if k == "wait":
+            time.sleep(max(0.0, min(10.0, float(step.get("seconds", 2)))))
+            return True, "waited"
+        if k == "click":
+            x, y, n = float(step.get("x", 500)), float(step.get("y", 500)), int(step.get("clicks", 1))
+            return pyui(f"g.click(int({x}/1000*W),int({y}/1000*H),clicks={max(1, min(3, n))});print('clicked')")
+        if k == "type":
+            return pyui(f"g.write({str(step.get('text', ''))!r},interval=0.01);print('typed')", 60)
+        if k == "key":
+            keys = [x.strip().lower() for x in str(step.get("keys", "")).split("+") if x.strip()]
+            return pyui(f"g.hotkey(*{keys!r});print('pressed')")
+        # locate: screenshot -> Gemini vision -> 0-1000 coords
+        r = pc("/screenshot", {"width": 1280}, timeout=20)
+        if "error" in r:
+            return False, r["error"]
+        what = str(step.get("what", ""))
+        try:
+            return True, _locate(r["image_b64"], what)
+        except Exception as e:
+            return False, f"locate failed: {str(e)[:150]}"
+
     def upload(path: str, content: str, jid: str, deadline: float) -> int:
         """Write a file on the PC: base64 chunks into a temp file, then decode with WriteAllBytes.
         File content never appears in a command, only base64 text. Returns the size on disk."""
@@ -483,11 +555,12 @@ def register(mcp, pc, kill: Path):
                 return False, f"timed out after {steps_run} steps"
             if kill.exists():
                 return False, f"stopped by kill switch after {steps_run} steps"
+            t1 = time.time()
             try:
-                plan = _ask(messages, job, timeout=int(min(60, left)))
+                plan = _ask(messages, job, timeout=int(min(PLAN_CALL, left)))
             except Exception as e:
                 return False, f"free models unavailable ({e})"[:300]
-            _log(f"[{tid}] PLAN via {job.get('model')}: {json.dumps(plan)[:600]}")
+            _log(f"[{tid}] PLAN via {job.get('model')} {time.time() - t1:.1f}s: {json.dumps(plan)[:600]}")
             results = []
             for step in plan:
                 if not isinstance(step, dict):
@@ -503,6 +576,16 @@ def register(mcp, pc, kill: Path):
                     return False, f"timed out after {steps_run} steps"
                 if kill.exists():
                     return False, f"stopped by kill switch after {steps_run} steps"
+                if kind in ("url", "click", "type", "key", "wait", "locate"):
+                    steps_run += 1
+                    t1 = time.time()
+                    ok, out = ui(step)
+                    _log(f"[{tid}] #{steps_run} {kind} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: "
+                         f"{json.dumps(step)[:200]} -> {_trim(out, 200)!r}")
+                    results.append(f"step {steps_run} ({kind}) {'ok' if ok else 'FAILED'}: {_trim(out, 300)}")
+                    if not ok:
+                        break
+                    continue
                 if kind == "recipe":
                     name = re.sub(r"[^A-Za-z0-9_-]", "", str(step.get("name", "")))
                     args = str(step.get("args", "")).replace("'", "''")
@@ -520,8 +603,9 @@ def register(mcp, pc, kill: Path):
                     _log(f"[{tid}] #{steps_run} BLOCKED ({why}): {cmd[:300]}")
                     results.append(f"step {steps_run} BLOCKED ({why}); choose a safer approach")
                     break
-                ok, out = run_ps(cmd, int(min(120, left - 5)))
-                _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'}: {cmd[:300]!r} -> {_trim(out, 300)!r}")
+                t1 = time.time()
+                ok, out = run_ps(cmd, int(min(60, left - 5)))
+                _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: {cmd[:300]!r} -> {_trim(out, 300)!r}")
                 results.append(f"step {steps_run} ({label}) {'ok' if ok else 'FAILED'}:\n{_trim(out)}")
                 if not ok:
                     break  # let the model react to the failure
@@ -536,7 +620,7 @@ def register(mcp, pc, kill: Path):
         job, mode, spec = _new_job(), "action", ""
 
         def finish(ok: bool, summary: str) -> str:
-            line = f"{'success' if ok else 'failure'}: {summary}"[:400]
+            line = f"{'success' if ok else 'failure'}: {summary}"[:200]
             secs = round(time.time() - t0)
             _log(f"[{jid}] END {mode} {line} ({secs}s, tokens {job['tokens']})")
             _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
@@ -544,22 +628,25 @@ def register(mcp, pc, kill: Path):
 
         if kill.exists():
             return finish(False, "kill switch is engaged (resume it in the HUD)")
+        t1 = time.time()
         ok, env = run_ps(f"$env:USERPROFILE; [Environment]::GetFolderPath('Desktop'); "
                          f"(Get-ChildItem \"{WORKER}\\recipes\" -Filter *.ps1 -ErrorAction SilentlyContinue).BaseName -join ', '", 30)
+        _log(f"[{jid}] PC env check {time.time() - t1:.1f}s")
         if not ok:
             return finish(False, f"PC not reachable ({env[:150]})")
         lines = (env.split("\n", 1)[1] if "\n" in env else "").splitlines() + ["", "", ""]
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         try:
-            plan = _call(["gemini", "groq", "qwen"], [
+            t1 = time.time()
+            plan = _call(["groq", "gemini"], [
                 {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
                                                      *(("design",) if UI_WORDS.search(goal) else ()))},
-                {"role": "user", "content": f"Goal: {goal}"}], t0 + 150, job, "plan", temperature=0.5)
+                {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)
         except Exception as e:
             return finish(False, f"plan stage failed ({e})"[:300])
         spec = str(plan.get("spec", ""))
         mode = "build" if plan.get("files") else "action"
-        _log(f"[{jid}] SPEC via {job['providers']['plan']} mode={mode} ref={plan.get('style_ref')!r} files={plan.get('files')}")
+        _log(f"[{jid}] SPEC via {job['providers']['plan']} {time.time() - t1:.1f}s mode={mode} ref={plan.get('style_ref')!r} files={plan.get('files')}")
         if mode == "build":
             try:
                 return finish(*build(goal, plan, home, t0, jid, job))
@@ -568,21 +655,47 @@ def register(mcp, pc, kill: Path):
                 return finish(False, f"build failed ({type(e).__name__}: {str(e)[:200]}){saved}")
         return finish(*action(goal, spec, recipes, t0, jid, job))
 
+    def raw_run(cmd: str) -> str:
+        t0 = time.time()
+        why = _blocked(cmd, cmd)
+        if why:
+            return f"failure: blocked ({why})"
+        r = pc("/run", {"command": cmd, "timeout": RAW_SECONDS - 5}, timeout=RAW_SECONDS)
+        secs = time.time() - t0
+        if "error" in r:
+            line = f"failure: {r['error']}"
+        else:
+            out = _clean((r.get("stdout") or "") + " " + (r.get("stderr") or ""))
+            line = f"exit {r.get('exit_code')}: {out}"
+        line = line[:200] + f" ({secs:.1f}s)"
+        _log(f"[raw] {secs:.1f}s {cmd[:200]!r} -> {line!r}")
+        return line
+
+    def dispatch(goal: str, raw: bool) -> str:
+        if raw or RAW_CMD.match(goal):
+            return raw_run(goal)
+        box: list = []
+        th = threading.Thread(target=lambda: box.append(_run(goal)), daemon=True)
+        th.start()
+        th.join(AI_SECONDS)
+        return box[0] if box else f"still running after {AI_SECONDS}s (build job); check last_result() later"
+
     @mcp.tool()
-    def free_task(goal: str) -> str:
+    def free_task(goal: str, raw: bool = False) -> str:
         """Do a whole job on the user's Windows PC using FREE models only (Gemini + Groq, no Claude usage).
         A plan stage writes a detailed spec, then: BUILD mode (anything that creates files: pages, apps, scripts)
         writes complete files to the PC, reviews them once and opens the result in Chrome (max 15 min);
         ACTION mode (open apps, type, click, run commands) runs PowerShell steps (max 15 steps / 5 min).
         Destructive commands are blocked unless the goal says 'allow destructive'. Returns one short line;
-        last_result() gives details."""
-        return _run(goal)
+        last_result() gives details. raw=True (or a goal that is a plain command) runs it as PowerShell at once (30s).
+        UI work (click/type/keys/URLs) runs in the real desktop. AI jobs return within 120s."""
+        return dispatch(goal, raw)
 
     @mcp.tool()
-    def do_task(goal: str) -> str:
-        """Same as free_task (kept for old prompts): hands a whole PC job to free models, zero Claude usage.
-        Returns one short line."""
-        return _run(goal)
+    def do_task(goal: str, raw: bool = False) -> str:
+        """PC job on the Lenovo. raw=True or a plain PowerShell command: runs it directly (<30s, no AI).
+        Otherwise free models (Groq, Gemini fallback) plan and act, incl. real clicks/typing/keys. Max 120s. One line."""
+        return dispatch(goal, raw)
 
     @mcp.tool()
     def last_result() -> str:
@@ -621,4 +734,6 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
         raise AssertionError("should fail")
     except RuntimeError as e:
         assert str(e).count("not set") == 3, e
+    assert RAW_CMD.match("Get-Process | select -first 1") and RAW_CMD.match("ipconfig /all")
+    assert not RAW_CMD.match("Open youtube and play the first video")
     print("free_task self-check ok")

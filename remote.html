@@ -2,18 +2,29 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Jarvis Remote</title>
 <style>
-  body{margin:0;background:#05080d;color:#cfe8ff;font:14px system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
-  .bar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#0b1220;flex-wrap:wrap;border-bottom:1px solid #1f3b5c}
-  .bar button,.bar select,.bar input{background:#122036;color:#cfe8ff;border:1px solid #1f3b5c;border-radius:6px;padding:5px 9px;font:inherit}
-  .bar button:hover{border-color:#3d7fc4}.bar button.on{background:#1d6fb8}
-  a{color:#7fc4ff;text-decoration:none}
-  #wrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;outline:none}
-  #wrap:focus-visible{box-shadow:inset 0 0 0 2px #1d6fb855}
-  #shot{max-width:100%;max-height:100%;cursor:crosshair;user-select:none;-webkit-user-drag:none}
-  #txt{flex:1;min-width:140px}#msg{color:#7f9bb8;margin-left:auto;font-size:12px}
+  :root{--holo:#5ac8fa}
+  body{margin:0;background:#000;color:#f5f5f7;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;height:100vh}
+  body::before{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:radial-gradient(40% 35% at 75% 15%,rgba(90,200,250,.14),transparent 70%),radial-gradient(35% 30% at 10% 90%,rgba(48,209,88,.07),transparent 70%);animation:drift 26s ease-in-out infinite alternate}
+  @keyframes drift{to{transform:translate(4%,-3%) scale(1.06)}}
+  .bar{position:relative;z-index:2;display:flex;gap:8px;align-items:center;padding:10px 16px;background:rgba(0,0,0,.72);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);flex-wrap:wrap;border-bottom:1px solid rgba(255,255,255,.08)}
+  .bar button,.bar select,.bar input{background:rgba(255,255,255,.06);color:#f5f5f7;border:1px solid rgba(255,255,255,.08);border-radius:980px;padding:7px 14px;font:inherit;transition:border-color .2s,box-shadow .2s,background .2s}
+  .bar input{border-radius:12px}
+  .bar button{cursor:pointer}
+  .bar button:hover{border-color:rgba(90,200,250,.5);box-shadow:0 0 16px -4px rgba(90,200,250,.5)}
+  .bar button.on{background:var(--holo);color:#001018;border-color:transparent;font-weight:600}
+  .bar select option{background:#1c1c1e}
+  a{color:var(--holo);text-decoration:none;font-weight:600;margin-right:8px}
+  #wrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;outline:none;padding:24px;position:relative}
+  #wrap::before,#wrap::after{content:"";position:absolute;width:18px;height:18px;border:1px solid var(--holo);opacity:.5;pointer-events:none}
+  #wrap::before{top:12px;left:12px;border-right:0;border-bottom:0;border-top-left-radius:4px}
+  #wrap::after{bottom:12px;right:12px;border-left:0;border-top:0;border-bottom-right-radius:4px}
+  #shot{max-width:100%;max-height:100%;cursor:crosshair;user-select:none;-webkit-user-drag:none;border-radius:14px;border:1px solid rgba(90,200,250,.2);box-shadow:0 40px 100px -30px rgba(0,0,0,.9),0 0 40px -16px rgba(90,200,250,.35);transition:box-shadow .3s}
+  #wrap:focus-visible #shot{box-shadow:0 0 0 1px var(--holo),0 0 60px -10px rgba(90,200,250,.55)}
+  #txt{flex:1;min-width:160px}
+  #msg{color:#86868b;margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:.04em}
 </style></head><body>
 <div class="bar">
-  <a href="/">&larr; HUD</a>
+  <a href="/">&larr; Jarvis</a>
   <button id="kb" class="on" title="While on, your keyboard types on the PC when this page is focused">Keyboard: on</button>
   <select id="q" title="Picture quality"><option value="960">Fast</option><option value="1280" selected>Sharp</option><option value="1600">Sharper</option></select>
   <button data-k="enter">Enter</button><button data-k="backspace">&#9003;</button><button data-k="esc">Esc</button>
