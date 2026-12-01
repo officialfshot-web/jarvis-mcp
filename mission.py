@@ -53,6 +53,7 @@ agent_of_tool_use: dict[str, str] = {}  # Task/Agent tool_use id -> subagent nam
 # Hard cap on agent actions (commands, edits, lookups) across the whole team; the runner stops the mission past it.
 MAX_ACTIONS = int(meta.get("max_actions") or os.environ.get("JARVIS_MISSION_MAX_ACTIONS", "100"))
 actions = 0
+edited: set[str] = set()  # files the team wrote or edited (for the auto-report)
 
 
 def handle(ev: dict):
@@ -78,6 +79,8 @@ def handle(ev: dict):
                     actions += 1
                     save(actions=actions)
                     say(who, "tool", short_input(name, inp))
+                    if name in ("Write", "Edit", "MultiEdit", "NotebookEdit") and inp.get("file_path"):
+                        edited.add(inp["file_path"])
     elif t == "result":
         save(
             result=ev.get("result", ""),
@@ -112,7 +115,48 @@ for line in proc.stdout:
 code = proc.wait()
 
 report = ws / "REPORT.md"
+
+
+def auto_report():
+    """Zero-token fallback: when the team ends without REPORT.md, the runner writes a short one itself."""
+    if over_budget:
+        why = f"action budget of {MAX_ACTIONS} used up"
+    elif meta.get("is_error") or code != 0:
+        why = "agent error: " + (" ".join(str(meta.get("result") or f"exit code {code}").split()))[:300]
+    else:
+        why = "the team finished without writing a report"
+    out = ["# Auto-report (written by the runner, not the team)", "",
+           f"- Stopped because: {why}",
+           f"- Last stage: {meta.get('stage', '?')}",
+           f"- Actions: {actions}/{MAX_ACTIONS}; cost: ${meta.get('cost_usd') or 0:.2f}"]
+    docs = sorted(p.name for p in ws.glob("*.md") if p.name != "REPORT.md")
+    if docs:
+        out.append("- Docs in workspace: " + ", ".join(docs))
+    if edited:
+        out += ["", "## Files changed"] + [f"- {f}" for f in sorted(edited)[:25]]
+    try:
+        log = subprocess.run(["git", "-C", str(ws), "log", "--oneline", "-8"],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        if log:
+            out += ["", "## Recent commits", "```", log, "```"]
+    except Exception:
+        pass
+    try:
+        tail = [json.loads(l) for l in (root / "feed.jsonl").read_text().splitlines()[-15:]]
+        out += ["", "## Last activity"] + [f"- [{e['who']}] {e['text'][:160]}" for e in tail if e.get("who") != "system"]
+    except Exception:
+        pass
+    out += ["", "## Next step", f"Resume from the {meta.get('stage', '?')} stage; finished work is in the files above."]
+    report.write_text("\n".join(out) + "\n")
+
+
+auto = not report.exists()
+if auto:
+    try:
+        auto_report()
+    except Exception as e:
+        say("system", "log", f"auto-report failed: {e}")
 status = "stopped" if over_budget else "done" if code == 0 and not meta.get("is_error") else "failed"
-save(status=status, finished=time.time(), exit_code=code, has_report=report.exists(),
+save(status=status, finished=time.time(), exit_code=code, has_report=report.exists(), auto_report=auto,
      stop_reason="action budget" if over_budget else None)
-say("system", status, f"Status: {status}" + ("" if report.exists() else " (no REPORT.md)"))
+say("system", status, f"Status: {status}" + (" (auto-report written)" if auto and report.exists() else "" if report.exists() else " (no REPORT.md)"))
