@@ -120,11 +120,10 @@ Rules:
   don't know; wait 3-5s after opening a page.
   Before "done" ok=true for UI goals, verify (title or locate); never claim success you did not check. ps steps must never wait for input or open blocking editors.
 - Return 1-3 steps at a time. After they run you get their output (trimmed) and plan the next ones.
-- Prefer a saved recipe when one fits. Use Start-Process to open apps or URLs.
+- Prefer a saved recipe when one fits. Use the url step for web pages.
 - Never format disks, delete system folders or registry keys, or reboot, unless the goal explicitly allows it.
 - When the goal is achieved (or impossible), send a single "done" step. Put any created file path or URL in summary.
-- To open any app, window or URL ALWAYS use Start-Process (e.g. Start-Process cmd.exe, Start-Process chrome.exe -ArgumentList URL). Never run interactive programs (cmd, powershell, notepad, python) directly; they block and hang the job.
-- To add a Chrome tab, pass a URL to chrome.exe so it opens in the existing window.
+- Open web pages ONLY with the url step (it brings the browser to the front). Open other apps with Start-Process. Never run interactive programs (cmd, powershell, notepad, python) directly; they block and hang the job.
 """
 
 # Destructive patterns: blocked unless the goal contains "allow destructive".
