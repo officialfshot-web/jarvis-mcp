@@ -5,6 +5,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+const ctl = { yaw: 0, pitch: 0, zoom: 1, auto: 0, prevT: 0, drag: false, x: 0, y: 0, last: -1e9, pts: new Map(), pinch: 0 };
 
 const AMBER = 0xffb347, CYAN = 0x5fe3ff;
 const FPS = 30, ORBIT_S = 90, NET_POLL_MS = 10000, MAX_BEAMS = 12;
@@ -144,6 +145,7 @@ async function build() {
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x000000, 35, 80);
   camera = new THREE.PerspectiveCamera(45, 2, 0.1, 200);
+  setupControls(canvas);
 
   // Map: at most 4 draw calls (motorway, trunk+primary, grid, landmarks)
   scene.add(roadLines(map.roads.motorway, 0.12, AMBER, 0.9));
@@ -225,8 +227,15 @@ async function build() {
 
 function render(now) {
   const t = reduced ? 0 : now / 1000;
-  const a = (t / ORBIT_S) * Math.PI * 2 + 0.6;
-  camera.position.set(Math.sin(a) * 34, 20, Math.cos(a) * 34);
+  if (!reduced) {
+    const d = ctl.prevT ? Math.min(t - ctl.prevT, 0.1) : 0;
+    if (!ctl.drag && now - ctl.last > 4000) ctl.auto += (d / ORBIT_S) * Math.PI * 2;
+    ctl.prevT = t;
+  }
+  const a = ctl.auto + 0.6 + ctl.yaw;
+  const dist = Math.hypot(34, 20) * ctl.zoom;
+  const el = Math.max(0.12, Math.min(1.35, Math.atan2(20, 34) + ctl.pitch));
+  camera.position.set(Math.sin(a) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(a) * Math.cos(el) * dist);
   camera.lookAt(0, 0, -2);
   const rate = 0.6 + 1.4 * Math.min(load, 2);           // pulses per second follow real VM load
   const ph = reduced ? 0.5 : (t * rate) % 1;
@@ -280,3 +289,34 @@ document.addEventListener("visibilitychange", sync);
 new IntersectionObserver(entries => { onScreen = entries[entries.length - 1].isIntersecting; sync(); }).observe(canvas.closest("section") || canvas);
 syncNetPolling();
 start();
+
+
+/* ---------- mouse / touch controls: drag to spin and tilt, wheel or pinch to zoom, double-click to reset ---------- */
+function setupControls(el) {
+  el.style.touchAction = "none"; el.style.cursor = "grab"; el.style.pointerEvents = "auto";
+  const poke = () => { ctl.last = performance.now(); if (reduced && typeof drawFrame === "function") drawFrame(); };
+  el.addEventListener("pointerdown", e => {
+    ctl.pts.set(e.pointerId, [e.clientX, e.clientY]); el.setPointerCapture(e.pointerId);
+    ctl.drag = true; ctl.x = e.clientX; ctl.y = e.clientY; el.style.cursor = "grabbing";
+    if (ctl.pts.size === 2) { const [p, q] = [...ctl.pts.values()]; ctl.pinch = Math.hypot(p[0] - q[0], p[1] - q[1]); }
+    poke();
+  });
+  el.addEventListener("pointermove", e => {
+    if (!ctl.pts.has(e.pointerId)) return;
+    ctl.pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ctl.pts.size === 2) {
+      const [p, q] = [...ctl.pts.values()]; const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (ctl.pinch) ctl.zoom = Math.max(0.3, Math.min(1.8, ctl.zoom * ctl.pinch / d));
+      ctl.pinch = d;
+    } else {
+      ctl.yaw -= (e.clientX - ctl.x) * 0.008;
+      ctl.pitch = Math.max(-0.5, Math.min(0.85, ctl.pitch + (e.clientY - ctl.y) * 0.005));
+      ctl.x = e.clientX; ctl.y = e.clientY;
+    }
+    poke();
+  });
+  const up = e => { ctl.pts.delete(e.pointerId); ctl.pinch = 0; if (!ctl.pts.size) { ctl.drag = false; el.style.cursor = "grab"; } };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  el.addEventListener("wheel", e => { e.preventDefault(); ctl.zoom = Math.max(0.3, Math.min(1.8, ctl.zoom * Math.exp(e.deltaY * 0.001))); poke(); }, { passive: false });
+  el.addEventListener("dblclick", () => { ctl.yaw = 0; ctl.pitch = 0; ctl.zoom = 1; poke(); });
+}
