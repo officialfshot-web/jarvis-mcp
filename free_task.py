@@ -122,6 +122,9 @@ SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ON
   {"type": "title"}   returns the title of the front window (use it to verify, e.g. a playing YouTube video's tab)
   {"type": "done", "ok": true|false, "summary": "<one line: what happened, plus any file path or URL>"}
 Rules:
+- Shell/PowerShell commands ALWAYS go in a ps step: its output comes back to you. Never open a terminal, Run box or
+  Notepad to type commands, and never paste the clipboard. As soon as a step's output answers the goal, send done
+  with that output in summary.
 - Runs as the logged-in user, no admin. url/locate/click/type/key act on the REAL interactive desktop (pyautogui):
   use them for any UI work (never SendKeys/WScript tricks). locate before clicking anything whose position you
   don't know; wait 3-5s after opening a page.
