@@ -61,7 +61,8 @@ STATS = LOG.with_name("free_task_stats.json")
 JOBS = Path.home() / "jarvis" / "jobs"
 WORKER = r"$env:USERPROFILE\jarvis-worker"
 GROQ_MODEL = os.environ.get("FREE_TASK_GROQ_MODEL", "openai/gpt-oss-120b")
-QWEN_MODEL = os.environ.get("FREE_TASK_QWEN_MODEL", "qwen/qwen3-32b")
+QWEN_MODEL = os.environ.get("FREE_TASK_QWEN_MODEL", "")  # empty: picked from Groq's live model list
+QWEN_PREFS = ("qwen/qwen3.8-27b", "openai/gpt-oss-20b")  # second Groq model, first one Groq currently serves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
 MAX_OUT = {"groq": 65536, "qwen": 40960, "gemini": 65536}  # each model's max output tokens
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
@@ -249,6 +250,15 @@ def _groq(messages: list, timeout: int, json_mode: bool = True, max_tokens: int 
 
 def _qwen(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
           temperature: float = 0.1) -> tuple[str, bool, int]:
+    global QWEN_MODEL
+    if not QWEN_MODEL:
+        r = urllib.request.Request("https://api.groq.com/openai/v1/models", headers={
+            "Authorization": f"Bearer {os.environ.get('GROQ_API_KEY', '')}", "User-Agent": "jarvis-free-task/1.0"})
+        with urllib.request.urlopen(r, timeout=10) as f:
+            live = {m["id"] for m in json.loads(f.read()).get("data", [])}
+        QWEN_MODEL = next((m for m in QWEN_PREFS if m in live), "")
+        if not QWEN_MODEL:
+            raise RuntimeError("no fallback model available on Groq")
     return _groq(messages, timeout, json_mode, max_tokens, temperature, QWEN_MODEL)
 
 
@@ -306,12 +316,18 @@ def _locate(jpeg_b64: str, what: str) -> str:
 
 def _json(text: str) -> dict:
     """Parse a model's JSON reply, tolerating code fences and prose around it."""
-    t = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text.strip())
-    a, b = t.find("{"), t.rfind("}")
-    data = json.loads(t[a:b + 1] if a >= 0 and b > a else t, strict=False)
-    if not isinstance(data, dict):
-        raise ValueError("reply is not a JSON object")
-    return data
+    t = re.sub(r"```(?:json)?", "", text)
+    dec = json.JSONDecoder(strict=False)
+    i = t.find("{")
+    while i >= 0:  # first complete JSON object; text or a second object after it is ignored
+        try:
+            data, _ = dec.raw_decode(t, i)
+            if isinstance(data, dict):
+                return data
+        except ValueError:
+            pass
+        i = t.find("{", i + 1)
+    raise ValueError("no JSON object in reply")
 
 
 def _http_err(e: urllib.error.HTTPError) -> tuple[float, str]:
@@ -394,9 +410,8 @@ def _ask(messages: list, job: dict, timeout: int) -> list:
                 raise RuntimeError(_http_err(e)[1]) from None
             _count(name, tokens=tok)
             job["tokens"][name] = job["tokens"].get(name, 0) + tok
-            m = re.search(r"\{.*\}", text, re.DOTALL)
-            data = json.loads(m.group(0) if m else text)
-            steps = data.get("steps") if isinstance(data, dict) else data
+            data = _json(text)
+            steps = data.get("steps")
             if not isinstance(steps, list) or not steps:
                 raise ValueError("no steps in reply")
             messages.append({"role": "assistant", "content": json.dumps({"steps": steps})})
@@ -598,7 +613,7 @@ def register(mcp, pc, kill: Path):
             try:
                 plan = _ask(messages, job, timeout=int(min(PLAN_CALL, left)))
             except Exception as e:
-                return False, f"free models unavailable ({e})"[:300]
+                return False, f"all free models failed: {e}"[:300]
             _log(f"[{tid}] PLAN via {job.get('model')} {time.time() - t1:.1f}s: {json.dumps(plan)[:600]}")
             results = []
             for step in plan:
@@ -766,6 +781,8 @@ def register(mcp, pc, kill: Path):
 if __name__ == "__main__":  # self-check: python3 free_task.py
     assert _json('```json\n{"a": "x\ny"}\n```') == {"a": "x\ny"}
     assert _json('sure! {"files": []} ok') == {"files": []}
+    assert _json('{"steps": [1]}\n\n{"steps": [2]}') == {"steps": [1]}  # "Extra data" case
+    assert _json('x {bad} y ```json\n{"a": {"b": 1}}\n``` z') == {"a": {"b": 1}}
     h = r"C:\Users\kev"
     assert _safe_path(r"C:\Users\kev\Desktop\hud.html", h) == r"C:\Users\kev\Desktop\hud.html"
     assert _safe_path(r"C:\Users\kev\..\x.html", h) is None
