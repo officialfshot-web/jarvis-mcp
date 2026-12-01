@@ -60,9 +60,10 @@ LOG = Path.home() / "jarvis" / "logs" / "free_task.log"
 STATS = LOG.with_name("free_task_stats.json")
 JOBS = Path.home() / "jarvis" / "jobs"
 WORKER = r"$env:USERPROFILE\jarvis-worker"
-GROQ_MODEL = os.environ.get("FREE_TASK_GROQ_MODEL", "openai/gpt-oss-120b")
-QWEN_MODEL = os.environ.get("FREE_TASK_QWEN_MODEL", "")  # empty: picked from Groq's live model list
-QWEN_PREFS = ("qwen/qwen3.8-27b", "openai/gpt-oss-20b")  # second Groq model, first one Groq currently serves
+# Groq models in preference order, from /etc/jarvis-mcp.env; the first two that Groq's live list serves are used
+GROQ_PREFS = [m.strip() for m in os.environ.get(
+    "FREE_TASK_GROQ_MODELS", os.environ.get("FREE_TASK_GROQ_MODEL", "openai/gpt-oss-120b")).split(",") if m.strip()]
+_GROQ_LIVE: list = []  # resolved [primary, second]; cleared on a 404 so the next call re-resolves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
 MAX_OUT = {"groq": 65536, "qwen": 40960, "gemini": 65536}  # each model's max output tokens
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
@@ -237,17 +238,23 @@ def _rules(sys_txt: str, *names: str) -> str:
 
 
 def _groq(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
-          temperature: float = 0.1, model: str = GROQ_MODEL) -> tuple[str, bool, int]:
+          temperature: float = 0.1, model: str = "") -> tuple[str, bool, int]:
     """Returns (text, cut_off, tokens_used)."""
     key = os.environ.get("GROQ_API_KEY", "")
     if not key:
         raise RuntimeError("GROQ_API_KEY not set")
+    model = model or _groq_models()[0]
     body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     if "qwen" in model:
         body["reasoning_format"] = "hidden"  # keep <think> text out of the JSON
-    r = _post("https://api.groq.com/openai/v1/chat/completions", body, {"Authorization": f"Bearer {key}"}, timeout)
+    try:
+        r = _post("https://api.groq.com/openai/v1/chat/completions", body, {"Authorization": f"Bearer {key}"}, timeout)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            _GROQ_LIVE.clear()  # model retired: re-check the live list next call
+        raise
     c = r["choices"][0]
     return (c["message"].get("content") or "", c.get("finish_reason") == "length",
             int(r.get("usage", {}).get("total_tokens", 0)))
@@ -255,18 +262,25 @@ def _groq(messages: list, timeout: int, json_mode: bool = True, max_tokens: int 
 
 def _qwen(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
           temperature: float = 0.1) -> tuple[str, bool, int]:
-    global QWEN_MODEL
-    if not QWEN_MODEL:
-        if not os.environ.get("GROQ_API_KEY"):
-            raise RuntimeError("GROQ_API_KEY not set")
+    if not os.environ.get("GROQ_API_KEY"):
+        raise RuntimeError("GROQ_API_KEY not set")
+    m = _groq_models()
+    if len(m) < 2:
+        raise RuntimeError("no second Groq model from FREE_TASK_GROQ_MODELS is live")
+    return _groq(messages, timeout, json_mode, max_tokens, temperature, m[1])
+
+
+def _groq_models() -> list:
+    """Configured Groq models that Groq currently serves, in preference order (cached until a 404)."""
+    if not _GROQ_LIVE:
         r = urllib.request.Request("https://api.groq.com/openai/v1/models", headers={
             "Authorization": f"Bearer {os.environ.get('GROQ_API_KEY', '')}", "User-Agent": "jarvis-free-task/1.0"})
         with urllib.request.urlopen(r, timeout=10) as f:
             live = {m["id"] for m in json.loads(f.read()).get("data", [])}
-        QWEN_MODEL = next((m for m in QWEN_PREFS if m in live), "")
-        if not QWEN_MODEL:
-            raise RuntimeError("no fallback model available on Groq")
-    return _groq(messages, timeout, json_mode, max_tokens, temperature, QWEN_MODEL)
+        _GROQ_LIVE[:] = [m for m in GROQ_PREFS if m in live][:2]
+        if not _GROQ_LIVE:
+            raise RuntimeError(f"none of FREE_TASK_GROQ_MODELS is live on Groq: {', '.join(GROQ_PREFS)}"[:150])
+    return _GROQ_LIVE
 
 
 def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
