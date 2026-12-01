@@ -90,11 +90,37 @@ def fetch_weather() -> dict:
             "label": WMO.get(code, "Unknown"), "updated": cur.get("time")}
 
 
+NWS_URL = "https://api.weather.gov/stations/KXXX/observations/latest"
+
+
+def fetch_weather_nws() -> dict:
+    req = urllib.request.Request(NWS_URL, headers={"User-Agent": "jarvis-hud (example.com)", "Accept": "application/geo+json"})
+    with urllib.request.urlopen(req, timeout=WEATHER_TIMEOUT) as r:
+        p = json.loads(r.read())["properties"]
+    c2f = lambda v: None if v is None else round(v * 9 / 5 + 32, 1)
+    t = c2f(p["temperature"]["value"])
+    if t is None:
+        raise ValueError("nws: no temperature")
+    feels = c2f((p.get("heatIndex") or {}).get("value")) or c2f((p.get("windChill") or {}).get("value")) or t
+    hum = (p.get("relativeHumidity") or {}).get("value")
+    wind = (p.get("windSpeed") or {}).get("value")
+    return {"ok": True, "temp_f": t, "feels_f": feels,
+            "humidity": None if hum is None else round(hum), "wind_mph": None if wind is None else round(wind * 0.621371, 1),
+            "code": -1, "label": p.get("textDescription") or "Unknown", "updated": p.get("timestamp"), "source": "NWS"}
+
+
+def fetch_weather_any() -> dict:
+    try:
+        return fetch_weather()
+    except Exception:
+        return fetch_weather_nws()
+
+
 def weather() -> dict:
     with _weather_lock:
         if time.time() - _weather["t"] > WEATHER_TTL:
             try:
-                _weather["last"] = fetch_weather()
+                _weather["last"] = fetch_weather_any()
                 _weather["t"] = time.time()
             except Exception:
                 if _weather["last"] is not None:
