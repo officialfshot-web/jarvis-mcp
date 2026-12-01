@@ -1,11 +1,12 @@
-"""free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b, Gemini Flash). No Anthropic APIs.
+"""free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash). No Anthropic APIs.
 
 PLAN: Gemini (fallback Groq) turns the short goal into a detailed spec and picks the mode.
-BUILD (the spec lists files): Groq (fallback Gemini) writes every file as JSON; Gemini reviews once and its
-  fixes are applied; Jarvis uploads each file base64-chunked through the pc_run_powershell path, decodes it
-  with [IO.File]::WriteAllBytes, then opens the result in Chrome. Limit 15 minutes.
-ACTION (no files): the model plans PowerShell steps, Jarvis runs them and loops until done. Limit 5 minutes.
-Every job is saved to ~/jarvis/jobs/<timestamp>/ (spec.md, files/, result.json).
+BUILD (the spec lists files): Groq gpt-oss -> Groq qwen -> Gemini write every file as JSON; Gemini reviews once
+  (only if time and token budget allow) and its fixes are applied; Jarvis uploads each file base64-chunked through
+  the pc_run_powershell path, decodes it with [IO.File]::WriteAllBytes, then opens the result in Chrome. 15 min.
+ACTION (no files): the model plans PowerShell steps, Jarvis runs them and loops until done. 5 min.
+design_rules.md goes into plan/build/review of visual jobs, code_rules.md into build/review; action jobs get neither.
+Every job (spec, files, even partial ones, tokens, result) is saved to ~/jarvis/jobs/<timestamp>/.
 Stdlib only. Keys: GROQ_API_KEY / GEMINI_API_KEY in /etc/jarvis-mcp.env.
 """
 import base64
@@ -22,44 +23,56 @@ ACTION_SECONDS = 300
 BUILD_SECONDS = 900
 FEED_CHARS = 500
 CHUNK = 24000  # base64 chars per PowerShell call
-MAX_OUT = 65536  # max output tokens of gpt-oss-120b and Gemini Flash
 LOG = Path.home() / "jarvis" / "logs" / "free_task.log"
 STATS = LOG.with_name("free_task_stats.json")
 JOBS = Path.home() / "jarvis" / "jobs"
 WORKER = r"$env:USERPROFILE\jarvis-worker"
 GROQ_MODEL = os.environ.get("FREE_TASK_GROQ_MODEL", "openai/gpt-oss-120b")
+QWEN_MODEL = os.environ.get("FREE_TASK_QWEN_MODEL", "qwen/qwen3-32b")
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
+MAX_OUT = {"groq": 65536, "qwen": 40960, "gemini": 65536}  # each model's max output tokens
+# shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
+DAILY_TOKENS = {"groq": 200_000, "qwen": 500_000, "gemini": 2_000_000}
+NEAR_LIMIT = 0.9  # skip a provider once it has used this share of its daily tokens
+UI_EXT = (".html", ".htm", ".css", ".svg", ".jsx", ".tsx", ".vue")
+UI_WORDS = re.compile(r"\b(page|site|website|dashboard|hud|ui|app|landing|html|css|design|game|portfolio|"
+                      r"interface|screen|widget|chart|visual)", re.I)
 
 PLAN_SYS = """You are a senior product designer and front-end architect. Turn the user's short goal for their
 Windows PC into a precise spec. Reply with ONLY a JSON object, no prose, no code fences:
-{"mode": "build" | "action", "spec": "<markdown spec>", "files": ["<exact absolute Windows path>", ...],
+{"mode": "build" | "action", "ui": true | false, "style_ref": "<one real-world style reference or empty>",
+ "spec": "<markdown spec>", "files": ["<exact absolute Windows path>", ...],
  "open": "<file path or URL to open in Chrome when done, or empty>"}
 - "build" when the goal means creating files (pages, apps, scripts, documents): list every file in "files".
   "action" when it only means operating the PC (open apps, type, click, run commands): "files" is [].
+  "ui" is true when the result is something people look at (page, app, dashboard, game).
 - User profile: {home}. Desktop: {desktop}. Use exact full paths inside the profile only (a new folder on the
   Desktop for multi-file projects). Prefer ONE self-contained HTML file (inline CSS/JS, opens from file://,
   no build step, no dependencies except Google Fonts) unless the goal truly needs more.
-- Build spec sections: Purpose; Layout (regions, hierarchy, responsive behaviour); Visual style (a deliberate
-  art direction with exact hex palette, font families, type scale, spacing, borders, motion); Features;
-  Interactions and states; Content (real, specific copy and data, never lorem ipsum); Files (what each holds).
-- Quality bar: polished, modern, professional, distinctive. Not generic AI-template output: no default purple
-  gradients, no emoji as icons, no hero + three cards, no placeholder text, no fake buttons that do nothing.
+- For ui builds, name ONE real-world style reference in "style_ref" (e.g. "like Linear's docs", "like a Teenage
+  Engineering product page", "like a Bloomberg terminal") and commit to it. The spec opens with one paragraph
+  stating that reference, the visual direction, exact hex palette, font pairing and layout.
+- Build spec sections: Purpose; Direction (that paragraph); Layout (regions, grid, hierarchy, responsive);
+  Features; Interactions and states; Content (real, specific copy and data relevant to the user, never lorem
+  ipsum); Files (what each holds). Be detailed: the builder only sees your spec.
 - Action spec: a short numbered list of what to do on the PC."""
 
 BUILD_SYS = """You are an expert front-end engineer. Build exactly what the spec describes, complete, working and
 polished. Reply with ONLY a JSON object, no prose, no code fences:
 {"files": [{"path": "<exact Windows path from the spec>", "content": "<full file content>"}],
- "open": "<path or URL to open in Chrome>", "summary": "<one line>"}
+ "open": "<path or URL to open in Chrome>", "summary": "<one line: what was built and where>"}
+- Build at FULL length: every feature in the spec, finished and rich. Never shorten, abbreviate or skip parts;
+  long output is fine (if you get cut off you will be asked to continue).
 - Every file in full: no TODOs, no placeholders, no "rest of code here", no lorem ipsum.
 - Must work by double-clicking the file (file:// URL): no server, no build step, no modules from local paths.
 - No console errors. Escape the JSON strings correctly."""
 
-REVIEW_SYS = """You are a strict senior front-end reviewer. Check the files against the spec: JS errors, broken or
-missing features, layout and visual problems, accessibility basics, anything that looks like generic AI-template
-output. Reply with ONLY a JSON object, no prose, no code fences:
+REVIEW_SYS = """You are a strict senior front-end reviewer. Compare the files against the plan/spec and every rule
+below: JS errors, broken or missing features, layout and visual problems, accessibility basics, rule violations.
+Reply with ONLY a JSON object, no prose, no code fences:
 {"ok": true, "notes": "<one line>"} when nothing important needs fixing, otherwise
 {"ok": false, "notes": "<one line: what you fixed>", "files": [{"path": "...", "content": "<full corrected file>"}]}
-with ONLY the changed files, each written in full."""
+with ONLY the changed files, each written in full (never shortened)."""
 
 SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ONLY a JSON object, no prose:
 {"steps": [STEP, ...]}  where each STEP is one of
@@ -94,18 +107,32 @@ def _log(line: str) -> None:
         pass
 
 
-def _count(model: str, limited: bool = False) -> None:
-    """Bump today's call (and rate-limit) counters for a model. Keeps the last 14 days."""
+def _stats() -> dict:
     try:
-        d = json.loads(STATS.read_text()) if STATS.exists() else {}
+        return json.loads(STATS.read_text()) if STATS.exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _count(model: str, limited: bool = False, tokens: int = 0) -> None:
+    """Bump today's call, rate-limit and token counters for a provider. Keeps the last 14 days."""
+    try:
+        d = _stats()
         day = d.setdefault(time.strftime("%Y-%m-%d"), {})
         day[model] = day.get(model, 0) + 1
         if limited:
             day[model + "_429"] = day.get(model + "_429", 0) + 1
+        if tokens:
+            day[model + "_tok"] = day.get(model + "_tok", 0) + tokens
         STATS.parent.mkdir(parents=True, exist_ok=True)
         STATS.write_text(json.dumps({k: d[k] for k in sorted(d)[-14:]}))
     except (OSError, ValueError):
         pass
+
+
+def _near_limit(name: str) -> bool:
+    used = _stats().get(time.strftime("%Y-%m-%d"), {}).get(name + "_tok", 0)
+    return used >= NEAR_LIMIT * DAILY_TOKENS[name]
 
 
 def _jobs_today() -> list:
@@ -119,16 +146,14 @@ def _jobs_today() -> list:
 
 
 def stats_line() -> str:
-    """One line for lab_status: today's free-model calls, rate-limit hits and jobs."""
-    try:
-        day = json.loads(STATS.read_text()).get(time.strftime("%Y-%m-%d"), {}) if STATS.exists() else {}
-    except (OSError, ValueError):
-        day = {}
+    """One line for lab_status: today's free-model calls, tokens, rate-limit hits and jobs."""
+    day = _stats().get(time.strftime("%Y-%m-%d"), {})
     jobs = _jobs_today()
     build = sum(j.get("mode") == "build" for j in jobs)
-    return (f"Free models today: Groq {day.get('groq', 0)} calls ({day.get('groq_429', 0)} rate-limited), "
-            f"Gemini {day.get('gemini', 0)} calls ({day.get('gemini_429', 0)} rate-limited); "
-            f"jobs {len(jobs)} ({build} build, {len(jobs) - build} action, {sum(bool(j.get('ok')) for j in jobs)} ok)")
+    prov = ", ".join(f"{n} {day.get(n, 0)} calls/{day.get(n + '_tok', 0) // 1000}k tok"
+                     + (f"/{day[n + '_429']}x429" if day.get(n + "_429") else "") for n in DAILY_TOKENS)
+    return (f"Free models today: {prov}; jobs {len(jobs)} ({build} build, {len(jobs) - build} action, "
+            f"{sum(bool(j.get('ok')) for j in jobs)} ok)")
 
 
 def _blocked(cmd: str, goal: str) -> str | None:
@@ -154,29 +179,37 @@ def _rules(sys_txt: str, *names: str) -> str:
     """Append rule files like design_rules.md (re-read every call so edits apply at once); skip missing ones."""
     for n in names:
         try:
-            sys_txt += f"\n\n{n.split('_')[0].upper()} RULES (mandatory):\n" + (HERE / f"{n}_rules.md").read_text().strip()
+            sys_txt += f"\n\n{n.upper()} RULES (mandatory):\n" + (HERE / f"{n}_rules.md").read_text().strip()
         except OSError:
             pass
     return sys_txt
 
 
 def _groq(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
-          temperature: float = 0.1) -> tuple[str, bool]:
-    """Returns (text, cut_off)."""
+          temperature: float = 0.1, model: str = GROQ_MODEL) -> tuple[str, bool, int]:
+    """Returns (text, cut_off, tokens_used)."""
     key = os.environ.get("GROQ_API_KEY", "")
     if not key:
         raise RuntimeError("GROQ_API_KEY not set")
-    body = {"model": GROQ_MODEL, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+    body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+    if "qwen" in model:
+        body["reasoning_format"] = "hidden"  # keep <think> text out of the JSON
     r = _post("https://api.groq.com/openai/v1/chat/completions", body, {"Authorization": f"Bearer {key}"}, timeout)
     c = r["choices"][0]
-    return c["message"].get("content") or "", c.get("finish_reason") == "length"
+    return (c["message"].get("content") or "", c.get("finish_reason") == "length",
+            int(r.get("usage", {}).get("total_tokens", 0)))
+
+
+def _qwen(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
+          temperature: float = 0.1) -> tuple[str, bool, int]:
+    return _groq(messages, timeout, json_mode, max_tokens, temperature, QWEN_MODEL)
 
 
 def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
-            temperature: float = 0.1) -> tuple[str, bool]:
-    """Returns (text, cut_off)."""
+            temperature: float = 0.1) -> tuple[str, bool, int]:
+    """Returns (text, cut_off, tokens_used)."""
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -191,10 +224,10 @@ def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: in
               {"x-goog-api-key": key}, timeout)
     cand = r["candidates"][0]
     text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
-    return text, cand.get("finishReason") == "MAX_TOKENS"
+    return text, cand.get("finishReason") == "MAX_TOKENS", int(r.get("usageMetadata", {}).get("totalTokenCount", 0))
 
 
-PROVIDERS = {"groq": _groq, "gemini": _gemini}
+PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini}
 
 
 def _json(text: str) -> dict:
@@ -207,64 +240,95 @@ def _json(text: str) -> dict:
     return data
 
 
-def _call(order: list, messages: list, deadline: float, temperature: float = 0.2) -> tuple[dict, str]:
-    """Long JSON reply from the first provider that works. Cut-off replies are continued and stitched
-    (at most 3 times). Returns (parsed_json, provider)."""
+def _http_err(e: urllib.error.HTTPError) -> tuple[float, str]:
+    """(retry_after_seconds, short message) from a provider's error reply."""
+    try:
+        ra = float(e.headers.get("Retry-After") or 5)
+    except (TypeError, ValueError):
+        ra = 5.0
+    try:
+        raw = e.read()
+        msg = json.loads(raw).get("error", {}).get("message", "") or raw.decode(errors="ignore")
+    except Exception:
+        msg = ""
+    return ra, f"HTTP {e.code} {msg.strip()[:110]}"
+
+
+def _new_job() -> dict:
+    return {"files": {}, "tokens": {}, "providers": {}, "partial": {}, "info": {}}
+
+
+def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
+          temperature: float = 0.2) -> dict:
+    """Long JSON reply from the first provider that works, rotating on errors and skipping providers near
+    their daily token cap. A 429 waits Retry-After (if <= 20s) and retries that provider once. Cut-off replies
+    are continued and stitched (up to 3 times). Tokens and the provider used are recorded in job."""
     errors = []
     for name in order:
-        fn = PROVIDERS[name]
+        if _near_limit(name):
+            errors.append(f"{name}: near daily token limit")
+            continue
+        fn, msgs, out, retried = PROVIDERS[name], list(messages), "", False
         try:
-            msgs, out = list(messages), ""
-            for _ in range(4):
+            for _ in range(5):
                 left = deadline - time.time()
                 if left < 15:
                     raise TimeoutError("out of time")
                 try:
                     # JSON mode only on a fresh reply: a continuation is a fragment, not an object
-                    text, cut = fn(msgs, int(min(left, 600)), not out, MAX_OUT, temperature)
+                    text, cut, tok = fn(msgs, int(min(left, 600)), not out, MAX_OUT[name], temperature)
                 except urllib.error.HTTPError as e:
                     _count(name, limited=e.code == 429)
-                    raise RuntimeError(f"HTTP {e.code} {e.read()[:150]!r}") from None
-                _count(name)
+                    ra, msg = _http_err(e)
+                    if e.code == 429 and not retried and ra <= 20 and deadline - time.time() > ra + 30:
+                        retried = True
+                        time.sleep(ra)
+                        continue
+                    raise RuntimeError(msg) from None
+                _count(name, tokens=tok)
+                job["tokens"][name] = job["tokens"].get(name, 0) + tok
                 out += text
                 if not cut:
-                    return _json(out), name
+                    job["providers"][stage] = name
+                    return _json(out)
                 msgs = list(messages) + [{"role": "assistant", "content": out}, {"role": "user", "content":
                         "Your reply was cut off. Continue EXACTLY where it stopped: no repetition, no preamble, "
                         "no code fences."}]
             raise RuntimeError("reply still cut off after 3 continuations")
         except Exception as e:
-            errors.append(f"{name}: {type(e).__name__}: {str(e)[:150]}")
-    raise RuntimeError("; ".join(errors))
+            if out:
+                job["partial"][f"{stage}_{name}"] = out
+            errors.append(f"{name}: {type(e).__name__}: {str(e)[:130]}")
+    raise RuntimeError("; ".join(errors) or "no provider available")
 
 
-def _ask(messages: list, state: dict, timeout: int) -> list:
-    """Action mode: next steps from Groq, falling back to Gemini. Returns a list of step dicts."""
+def _ask(messages: list, job: dict, timeout: int) -> list:
+    """Action mode: next steps from the first provider that works. Returns a list of step dicts."""
     errors = []
-    order = [("gemini", _gemini)] if state.get("groq_off") else [("groq", _groq), ("gemini", _gemini)]
-    for name, fn in order:
+    for name in PROVIDERS:
+        if job.get(name + "_off") or _near_limit(name):
+            continue
         try:
             try:
-                text, _ = fn(messages, timeout)
+                text, _, tok = PROVIDERS[name](messages, timeout)
             except urllib.error.HTTPError as e:
                 _count(name, limited=e.code == 429)
-                raise
-            _count(name)
+                if e.code == 429:
+                    job[name + "_off"] = True  # rate limited: skip it for the rest of this job
+                raise RuntimeError(_http_err(e)[1]) from None
+            _count(name, tokens=tok)
+            job["tokens"][name] = job["tokens"].get(name, 0) + tok
             m = re.search(r"\{.*\}", text, re.DOTALL)
             data = json.loads(m.group(0) if m else text)
             steps = data.get("steps") if isinstance(data, dict) else data
             if not isinstance(steps, list) or not steps:
                 raise ValueError("no steps in reply")
             messages.append({"role": "assistant", "content": json.dumps({"steps": steps})})
-            state["model"] = name
+            job["model"] = job["providers"]["action"] = name
             return steps
-        except urllib.error.HTTPError as e:
-            if name == "groq" and e.code == 429:
-                state["groq_off"] = True  # rate limited: use Gemini for the rest of this task
-            errors.append(f"{name}: HTTP {e.code}")
         except Exception as e:
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:120]}")
-    raise RuntimeError("; ".join(errors))
+    raise RuntimeError("; ".join(errors) or "all providers rate-limited or near their daily limit")
 
 
 def _clean(s: str) -> str:
@@ -296,14 +360,22 @@ def _files(data: dict, home: str) -> dict:
     return out
 
 
-def _save_job(jid: str, goal: str, spec: str, files: dict, result: dict) -> Path:
+def _tok(job: dict) -> int:
+    return sum(job["tokens"].values())
+
+
+def _save_job(jid: str, goal: str, spec: str, job: dict, result: dict) -> Path:
+    """Save spec, files (also partial ones and cut-off raw replies) and result.json."""
     d = JOBS / jid
     try:
         (d / "files").mkdir(parents=True, exist_ok=True)
         (d / "spec.md").write_text(f"# Goal\n{goal}\n\n{spec}\n")
-        for i, (p, c) in enumerate(files.items()):
+        for i, (p, c) in enumerate(job["files"].items()):
             (d / "files" / f"{i}_{p.split(chr(92))[-1]}").write_text(c)
-        (d / "result.json").write_text(json.dumps({"goal": goal, **result}, indent=1))
+        for k, raw in job["partial"].items():
+            (d / f"partial_{k}.txt").write_text(raw)
+        (d / "result.json").write_text(json.dumps(
+            {"goal": goal, **result, "providers": job["providers"], "tokens": job["tokens"], **job["info"]}, indent=1))
     except OSError as e:
         _log(f"[{jid}] could not save job: {e}")
     return d
@@ -322,57 +394,72 @@ def register(mcp, pc, kill: Path):
         text = f"exit {code}\n{out}" + (f"\nSTDERR: {err}" if err else "")
         return code in (0, None), text
 
-    def upload(path: str, content: str, jid: str) -> int:
+    def upload(path: str, content: str, jid: str, deadline: float) -> int:
         """Write a file on the PC: base64 chunks into a temp file, then decode with WriteAllBytes.
         File content never appears in a command, only base64 text. Returns the size on disk."""
         data = content.encode("utf-8")
         b64 = base64.b64encode(data).decode()
         tmp = f"$env:TEMP\\jarvis-{jid}.b64"
-        for i in range(0, max(len(b64), 1), CHUNK):
-            op = "WriteAllText" if i == 0 else "AppendAllText"
-            ok, out = run_ps(f"[IO.File]::{op}(\"{tmp}\", '{b64[i:i + CHUNK]}')", 60)
+
+        def step(cmd: str, what: str) -> str:
+            left = deadline - time.time()
+            if left < 5:
+                raise TimeoutError(f"hit the time limit while writing {path}")
+            ok, out = run_ps(cmd, int(min(60, left)))
             if not ok:
-                raise RuntimeError(f"upload chunk failed: {out[:150]}")
+                raise RuntimeError(f"{what} failed: {out[-150:]}")
+            return out
+
+        for i in range(0, max(len(b64), 1), CHUNK):
+            step(f"[IO.File]::{'WriteAllText' if i == 0 else 'AppendAllText'}(\"{tmp}\", '{b64[i:i + CHUNK]}')",
+                 "upload chunk")
         q = path.replace("'", "''")
-        ok, out = run_ps(f"$t=\"{tmp}\"; $p='{q}'; New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; "
-                         f"[IO.File]::WriteAllBytes($p, [Convert]::FromBase64String([IO.File]::ReadAllText($t))); "
-                         f"Remove-Item $t; (Get-Item -LiteralPath $p).Length", 60)
-        size = out.strip().splitlines()[-1].strip() if ok else ""
+        out = step(f"$t=\"{tmp}\"; $p='{q}'; New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; "
+                   f"[IO.File]::WriteAllBytes($p, [Convert]::FromBase64String([IO.File]::ReadAllText($t))); "
+                   f"Remove-Item $t; (Get-Item -LiteralPath $p).Length", f"write of {path}")
+        size = out.strip().splitlines()[-1].strip()
         if not size.isdigit() or int(size) != len(data):
-            raise RuntimeError(f"write of {path} failed: {out[-150:]}")
+            raise RuntimeError(f"write of {path} came out wrong: {out[-150:]}")
         return len(data)
 
-    def build(goal: str, plan: dict, home: str, t0: float, jid: str) -> tuple[bool, str, dict, dict]:
+    def build(goal: str, plan: dict, home: str, t0: float, jid: str, job: dict) -> tuple[bool, str]:
         deadline = t0 + BUILD_SECONDS
         spec, want = str(plan.get("spec", "")), [p for p in plan.get("files", []) if _safe_path(p, home)]
         if not want:
-            return False, "plan listed no files inside the user profile", {}, {}
-        data, model = _call(["groq", "gemini"], [
-            {"role": "system", "content": _rules(BUILD_SYS, "design", "code")},
+            return False, "plan listed no files inside the user profile"
+        ui = bool(plan.get("ui")) or any(p.lower().endswith(UI_EXT) for p in want)
+        rules = ("design", "code") if ui else ("code",)
+        info = job["info"]
+        info["style_ref"] = str(plan.get("style_ref", ""))[:120]
+        data = _call(["groq", "qwen", "gemini"], [
+            {"role": "system", "content": _rules(BUILD_SYS, *rules)},
             {"role": "user", "content": f"Goal: {goal}\n\nSpec:\n{spec}\n\nFiles to create (exact paths):\n"
                                         + "\n".join(want) + f"\nOpen when done: {plan.get('open') or want[0]}"}],
-            deadline - 120, temperature=0.4)
-        files = _files(data, home)
-        _log(f"[{jid}] BUILD via {model}: {', '.join(f'{p} ({len(c)} chars)' for p, c in files.items())}")
+            deadline - 120, job, "build", temperature=0.4)
+        files = job["files"] = _files(data, home)
+        _log(f"[{jid}] BUILD via {job['providers']['build']}: "
+             + ", ".join(f"{p} ({len(c)} chars)" for p, c in files.items()))
         if not files:
-            return False, f"{model} returned no usable files", {}, {}
-        info = {"build_model": model, "summary": str(data.get("summary", ""))[:200], "review": "skipped"}
-        if deadline - time.time() > 150:
+            return False, f"{job['providers']['build']} returned no usable files"
+        info["summary"], info["review"], short = str(data.get("summary", ""))[:200], "skipped", "skipped"
+        order = ["gemini", "groq", "qwen"]
+        if deadline - time.time() < 150 or all(_near_limit(n) for n in order):
+            info["review"] = "skipped (no time or token budget left)"
+        else:
             try:
                 body = "\n\n".join(f"=== {p} ===\n{c}" for p, c in files.items())
-                rev, rmodel = _call(["gemini", "groq"], [
-                    {"role": "system", "content": _rules(REVIEW_SYS, "design", "code") +
-                     "\nAlso check every DESIGN and CODE RULE above and fix each violation."},
-                    {"role": "user", "content": f"Spec:\n{spec}\n\nFiles:\n{body}"}], deadline - 60)
+                rev = _call(order, [
+                    {"role": "system", "content": _rules(REVIEW_SYS, *rules)},
+                    {"role": "user", "content": f"Plan/spec:\n{spec}\n\nFiles:\n{body}"}], deadline - 60, job, "review")
                 fixes = {p: c for p, c in _files(rev, home).items() if p.lower() in {k.lower() for k in files}}
                 for p, c in fixes.items():
                     files[next(k for k in files if k.lower() == p.lower())] = c
-                info["review"] = f"{rmodel}: {'ok' if not fixes else f'fixed {len(fixes)} file(s)'} - " \
-                                 f"{str(rev.get('notes', ''))[:150]}"
+                short = f"fixed {len(fixes)}" if fixes else "ok"
+                info["review"] = f"{job['providers']['review']}: {short} - {str(rev.get('notes', ''))[:150]}"
             except Exception as e:
-                info["review"] = f"failed ({str(e)[:120]})"
+                info["review"] = f"skipped ({str(e)[:150]})"  # never fail the job over the review
             _log(f"[{jid}] REVIEW {info['review']}")
-        sizes = {p: upload(p, c, jid) for p, c in files.items()}
+        sizes = {p: upload(p, c, jid, deadline) for p, c in files.items()}
         target = str(data.get("open") or plan.get("open") or next(iter(files)))
         if not target.lower().startswith(("http://", "https://")) and not _safe_path(target, home):
             target = next(iter(files))
@@ -382,14 +469,13 @@ def register(mcp, pc, kill: Path):
             opened, _ = run_ps(f"Start-Process '{q}'", 30)
         info.update(files=[{"path": p, "size": s} for p, s in sizes.items()], open=target, opened=opened)
         main = next(iter(sizes))
-        line = (f"built {len(sizes)} file(s): {main} ({sizes[main] / 1024:.1f} KB), review {info['review'][:40]}, "
-                f"{'opened in Chrome' if opened else 'could not open it'}")
-        return True, line, files, info
+        return True, (f"built {len(sizes)} file(s): {main} ({sizes[main] / 1024:.1f} KB) via "
+                      f"{job['providers']['build']}, review {short}, "
+                      f"{'opened in Chrome' if opened else 'could not open it'}, {_tok(job) / 1000:.1f}k tokens")
 
-    def action(goal: str, spec: str, recipes: str, t0: float, tid: str) -> tuple[bool, str]:
+    def action(goal: str, spec: str, recipes: str, t0: float, tid: str, job: dict) -> tuple[bool, str]:
         messages = [{"role": "system", "content": SYSTEM},
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
-        state: dict = {}
         steps_run = 0
         while True:
             left = ACTION_SECONDS - (time.time() - t0)
@@ -398,10 +484,10 @@ def register(mcp, pc, kill: Path):
             if kill.exists():
                 return False, f"stopped by kill switch after {steps_run} steps"
             try:
-                plan = _ask(messages, state, timeout=int(min(60, left)))
+                plan = _ask(messages, job, timeout=int(min(60, left)))
             except Exception as e:
                 return False, f"free models unavailable ({e})"[:300]
-            _log(f"[{tid}] PLAN via {state.get('model')}: {json.dumps(plan)[:600]}")
+            _log(f"[{tid}] PLAN via {job.get('model')}: {json.dumps(plan)[:600]}")
             results = []
             for step in plan:
                 if not isinstance(step, dict):
@@ -447,13 +533,13 @@ def register(mcp, pc, kill: Path):
         t0 = time.time()
         jid = time.strftime("%Y%m%d-%H%M%S")
         _log(f"[{jid}] START goal={goal!r}")
-        mode, spec, files, info = "action", "", {}, {}
+        job, mode, spec = _new_job(), "action", ""
 
         def finish(ok: bool, summary: str) -> str:
             line = f"{'success' if ok else 'failure'}: {summary}"[:400]
             secs = round(time.time() - t0)
-            _log(f"[{jid}] END {mode} {line} ({secs}s)")
-            _save_job(jid, goal, spec, files, {"mode": mode, "ok": ok, "line": line, "seconds": secs, **info})
+            _log(f"[{jid}] END {mode} {line} ({secs}s, tokens {job['tokens']})")
+            _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
             return line
 
         if kill.exists():
@@ -465,29 +551,28 @@ def register(mcp, pc, kill: Path):
         lines = (env.split("\n", 1)[1] if "\n" in env else "").splitlines() + ["", "", ""]
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         try:
-            plan, pmodel = _call(["gemini", "groq"], [
-                {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop), "design")},
-                {"role": "user", "content": f"Goal: {goal}"}], t0 + 150, temperature=0.5)
+            plan = _call(["gemini", "groq", "qwen"], [
+                {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
+                                                     *(("design",) if UI_WORDS.search(goal) else ()))},
+                {"role": "user", "content": f"Goal: {goal}"}], t0 + 150, job, "plan", temperature=0.5)
         except Exception as e:
             return finish(False, f"plan stage failed ({e})"[:300])
         spec = str(plan.get("spec", ""))
         mode = "build" if plan.get("files") else "action"
-        info["plan_model"] = pmodel
-        _log(f"[{jid}] SPEC via {pmodel} mode={mode} files={plan.get('files')}")
+        _log(f"[{jid}] SPEC via {job['providers']['plan']} mode={mode} ref={plan.get('style_ref')!r} files={plan.get('files')}")
         if mode == "build":
             try:
-                ok, line, files, more = build(goal, plan, home, t0, jid)
-                info.update(more)
+                return finish(*build(goal, plan, home, t0, jid, job))
             except Exception as e:
-                ok, line = False, f"build failed ({type(e).__name__}: {e})"[:300]
-            return finish(ok, line)
-        return finish(*action(goal, spec, recipes, t0, jid))
+                saved = f"; partial files saved in {JOBS / jid}" if job["files"] or job["partial"] else ""
+                return finish(False, f"build failed ({type(e).__name__}: {str(e)[:200]}){saved}")
+        return finish(*action(goal, spec, recipes, t0, jid, job))
 
     @mcp.tool()
     def free_task(goal: str) -> str:
-        """Do a whole job on the user's Windows PC using FREE models only (Gemini + Groq gpt-oss-120b, no Claude
-        usage). A plan stage writes a detailed spec, then: BUILD mode (anything that creates files: pages, apps,
-        scripts) writes complete files to the PC, reviews them once and opens the result in Chrome (max 15 min);
+        """Do a whole job on the user's Windows PC using FREE models only (Gemini + Groq, no Claude usage).
+        A plan stage writes a detailed spec, then: BUILD mode (anything that creates files: pages, apps, scripts)
+        writes complete files to the PC, reviews them once and opens the result in Chrome (max 15 min);
         ACTION mode (open apps, type, click, run commands) runs PowerShell steps (max 15 steps / 5 min).
         Destructive commands are blocked unless the goal says 'allow destructive'. Returns one short line;
         last_result() gives details."""
@@ -501,7 +586,7 @@ def register(mcp, pc, kill: Path):
 
     @mcp.tool()
     def last_result() -> str:
-        """3-line summary of the latest free_task job (goal and mode, result, files or where it is saved)."""
+        """3-line summary of the latest free_task job (goal and mode, result, files, providers and tokens)."""
         dirs = sorted(JOBS.glob("*-*")) if JOBS.exists() else []
         if not dirs:
             return "No free_task jobs yet."
@@ -511,9 +596,11 @@ def register(mcp, pc, kill: Path):
         except (OSError, ValueError):
             return f"Latest job {d.name} has no result yet (still running?)."
         files = ", ".join(f"{f['path']} ({f['size'] / 1024:.1f} KB)" for f in r.get("files", []))
+        prov = ", ".join(f"{k}={v}" for k, v in r.get("providers", {}).items())
+        tok = ", ".join(f"{k} {v}" for k, v in r.get("tokens", {}).items())
         return (f"{d.name} {r.get('mode')} job ({r.get('seconds')}s): {str(r.get('goal', ''))[:100]}\n"
                 f"{r.get('line', '')[:200]}\n"
-                f"{('Files: ' + files + ' | ') if files else ''}Review: {r.get('review', 'n/a')[:80]} | Saved: {d}")
+                f"{('Files: ' + files + ' | ') if files else ''}Providers: {prov or '-'} | Tokens: {tok or '-'} | Saved: {d}")
 
 
 if __name__ == "__main__":  # self-check: python3 free_task.py
@@ -526,4 +613,12 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert _safe_path(r"C:\Users\someone\x.html", h) is None
     assert _files({"files": [{"path": h + r"\a.html", "content": "x"}, {"path": "D:\\b", "content": "y"}]}, h) == {h + r"\a.html": "x"}
     assert "CODE RULES" in _rules("x", "design", "code", "missing")
+    # rotation: a provider failing (no keys here) falls through to the next and reports all reasons
+    os.environ.pop("GROQ_API_KEY", None); os.environ.pop("GEMINI_API_KEY", None)
+    j = _new_job()
+    try:
+        _call(["groq", "qwen", "gemini"], [{"role": "user", "content": "hi"}], time.time() + 60, j, "t")
+        raise AssertionError("should fail")
+    except RuntimeError as e:
+        assert str(e).count("not set") == 3, e
     print("free_task self-check ok")
