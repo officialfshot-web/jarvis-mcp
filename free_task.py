@@ -26,6 +26,26 @@ RAW_SECONDS = 30
 PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used to eat 150s here)
 RAW_CMD = re.compile(r"^\s*(?:[&.$]|[a-z]+-[a-z]+\b|(?:ping|ipconfig|dir|ls|cd|echo|cat|winget|git|py|python|"
                      r"npm|node|tasklist|taskkill|whoami|hostname|systeminfo|netstat|nslookup|curl|choco)\b)", re.I)
+OPEN_URL = r"""
+import pygetwindow as w,subprocess,time,os,webbrowser
+B=lambda:{x._hWnd:x for x in w.getAllWindows() if x.title.endswith(('Google Chrome','Edge','Firefox'))}
+a=B();u=URL
+c=[p for p in (os.path.expandvars(r'%ProgramFiles%\Google\Chrome\Application\chrome.exe'),os.path.expandvars(r'%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe')) if os.path.exists(p)]
+subprocess.Popen([c[0],'--new-window',u]) if c else webbrowser.open(u,new=1)
+n=None
+for _ in range(40):
+  time.sleep(0.25);d=[v for h,v in B().items() if h not in a]
+  if d: n=d[0];break
+n=n or (list(B().values()) or [None])[0]
+if n:
+  g.press('alt')
+  try: n.activate()
+  except Exception: pass
+  try: n.maximize()
+  except Exception: pass
+  time.sleep(0.5)
+print('opened; front window:',w.getActiveWindowTitle())
+"""
 UI_PY = "import pyautogui as g,sys;g.FAILSAFE=False;W,H=g.size();"  # click coords are 0-1000 of the screen
 BUILD_SECONDS = 900
 FEED_CHARS = 500
@@ -92,11 +112,13 @@ SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ON
   {"type": "type", "text": "<text>"}   types into the focused field
   {"type": "key", "keys": "<enter | space | k | ctrl+l | alt+tab ...>"}   presses a key or shortcut
   {"type": "wait", "seconds": <1-10>}
+  {"type": "title"}   returns the title of the front window (use it to verify, e.g. a playing YouTube video's tab)
   {"type": "done", "ok": true|false, "summary": "<one line: what happened, plus any file path or URL>"}
 Rules:
 - Runs as the logged-in user, no admin. url/locate/click/type/key act on the REAL interactive desktop (pyautogui):
   use them for any UI work (never SendKeys/WScript tricks). locate before clicking anything whose position you
-  don't know; wait 3-5s after opening a page. ps steps must never wait for input or open blocking editors.
+  don't know; wait 3-5s after opening a page.
+  Before "done" ok=true for UI goals, verify (title or locate); never claim success you did not check. ps steps must never wait for input or open blocking editors.
 - Return 1-3 steps at a time. After they run you get their output (trimmed) and plan the next ones.
 - Prefer a saved recipe when one fits. Use Start-Process to open apps or URLs.
 - Never format disks, delete system folders or registry keys, or reboot, unless the goal explicitly allows it.
@@ -255,11 +277,21 @@ def _locate(jpeg_b64: str, what: str) -> str:
         raise RuntimeError("GEMINI_API_KEY not set")
     prompt = (f"Find: {what}. Reply ONLY JSON {{\"found\": true|false, \"x\": <0-1000>, \"y\": <0-1000>, \"note\": \"<5 words>\"}}"
               " where x,y is the CENTER of it, scaled 0-1000 across the image width/height.")
-    r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-              {"contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "image/jpeg", "data": jpeg_b64}},
+    body = {"contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "image/jpeg", "data": jpeg_b64}},
                                                        {"text": prompt}]}],
-               "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}},
-              {"x-goog-api-key": key}, 30)
+               "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
+    err = None
+    for m in (GEMINI_MODEL, "gemini-flash-lite-latest", GEMINI_MODEL):  # Groq has no vision model; overloads are brief
+        try:
+            r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                      body, {"x-goog-api-key": key}, 20)
+            break
+        except urllib.error.HTTPError as e:
+            err = e
+            if e.code not in (429, 500, 503):
+                raise
+    else:
+        raise err
     _count("gemini", tokens=int(r.get("usageMetadata", {}).get("totalTokenCount", 0)))
     d = _json("".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"] if not p.get("thought")))
     if not d.get("found"):
@@ -444,10 +476,12 @@ def register(mcp, pc, kill: Path):
             url = str(step.get("url", ""))
             if not url.lower().startswith(("http://", "https://")):
                 return False, "url must start with http(s)://"
-            return run_ps(f"Start-Process '{url.replace(chr(39), '%27')}'", 15)
+            return pyui(OPEN_URL.replace("URL", repr(url)), 25)
         if k == "wait":
             time.sleep(max(0.0, min(10.0, float(step.get("seconds", 2)))))
             return True, "waited"
+        if k == "title":
+            return pyui("import pygetwindow as w;print(w.getActiveWindowTitle())")
         if k == "click":
             x, y, n = float(step.get("x", 500)), float(step.get("y", 500)), int(step.get("clicks", 1))
             return pyui(f"g.click(int({x}/1000*W),int({y}/1000*H),clicks={max(1, min(3, n))});print('clicked')")
