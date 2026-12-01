@@ -42,15 +42,13 @@ What you can do through Jarvis:
   (tests a copy, swaps it in or rolls back). Never restart jarvis-mcp directly.
 - Their PC: see the screen (pc_screenshot), click, type, press keys, scroll, run PowerShell. Prefer pc_run_powershell
   to open apps or URLs; screenshot only when you must see the screen (default width 800; 1280 only for small click targets).
-- Build things: mission_start sends an autonomous team (architect, builder, tester, security, ops) that plans, builds,
-  tests and deploys on the VM; follow it with mission_status/mission_list. Apps they build go live at
-  https://<name>.example.com behind the user's login (publish_app, list_apps, unpublish_app).
-- New abilities: forge_tool asks the team to write a new Jarvis tool; it goes live after the user approves it in the HUD.
-- Emergency: stop_everything stops all missions and PC control (only the user can resume, in the HUD).
-The HUD is https://hud.example.com (missions live, PC screen, lab health, approvals). The lab self-heals and backs up
+- Jobs on the PC: free_task(goal) hands a whole job to free models (Groq/Gemini) that run PowerShell steps;
+  it costs no Claude usage and returns one line. Prefer it over many pc_* calls.
+- Apps on the VM go live at https://<name>.example.com behind the user's login (publish_app, list_apps, unpublish_app).
+- Emergency: stop_everything stops PC control and any running jobs (only the user can resume, in the HUD).
+The HUD is https://hud.example.com (PC screen, lab health, approvals). The lab self-heals and backs up
 nightly; the user gets phone alerts.
-Be economical: missions use the user's Claude plan, so start one only when they ask for something to be built,
-and keep tool output short. In voice conversations, answer briefly and say what you are doing before long actions.""",
+Be economical: keep tool output short. In voice conversations, answer briefly and say what you are doing before long actions.""",
 )
 
 
@@ -285,93 +283,6 @@ def _feed_tail(mid: str, n: int) -> list[str]:
 
 
 @mcp.tool()
-def mission_start(goal: str, name: str = "", max_actions: int = 100) -> str:
-    """Start an autonomous mission. A team of Claude agents (architect -> builder -> tester -> security -> ops)
-    plans, builds, tests, reviews and (if needed) runs it on the Jarvis VM, unattended. Describe the goal in plain
-    words, including what done looks like. max_actions caps the team's commands/edits (at most 250; use less for
-    small jobs). Returns the mission id; check with mission_status. Watch live on the HUD."""
-    return _start_mission(goal, name, max_actions)
-
-
-FORGE_GOAL = """Build a new tool for the Jarvis MCP server, as a plugin file.
-Write it ONLY to /opt/jarvis-mcp/plugins/pending/{name}.py. Never write to plugins/active and never restart services:
-the human reviews and approves it in the HUD.
-Contract: the file defines `def register(mcp):` and, inside it, one or more functions decorated with `@mcp.tool()`.
-Each tool has type hints and a clear docstring (Claude reads it to decide when to use the tool), returns a str,
-returns "error: ..." instead of raising on expected failures (crashes are caught and logged automatically), and keeps output under 5,000 characters.
-Use the standard library, or packages already installed in /opt/jarvis-mcp/venv. Read /opt/jarvis-mcp/server.py
-to match how existing tools are written.
-Also write tests/test_{name}.py in the workspace that loads the plugin with a small fake `mcp` object and calls the
-tool functions; run them with /opt/jarvis-mcp/venv/bin/python.
-What the tool must do: {what}
-Done = the plugin is in plugins/pending, tests pass, security says SHIP, and REPORT.md says what the tool does and
-any risk the human should weigh before approving. No ops step."""
-
-
-@mcp.tool()
-def forge_tool(name: str, what_it_does: str) -> str:
-    """Ask the engineering team to build a NEW Jarvis tool (a plugin) when Jarvis lacks a capability.
-    It runs as a mission. The tool is NOT installed until the human approves it in the HUD; after approval it
-    appears in new conversations. name: short snake_case, e.g. 'weather' or 'proxmox_vms'."""
-    name = re.sub(r"[^a-z0-9_]", "_", name.lower()).strip("_")[:40] or "tool"
-    return _start_mission(FORGE_GOAL.format(name=name, what=what_it_does), f"Forge: {name}")
-
-
-def _start_mission(goal: str, name: str = "", max_actions: int = 100) -> str:
-    if KILL.exists():
-        return "Not started: the kill switch is engaged. The human can resume it in the HUD."
-    # Usage guards: missions share the human's Claude plan limits.
-    all_m = [json.loads(p.read_text()) for p in MISSIONS.glob("*/mission.json")]
-    busy = [m["id"] for m in all_m if m["status"] in ("queued", "running")]
-    if busy:
-        return f"Not started: mission {busy[0]} is still running (one at a time). Use mission_status or mission_stop."
-    today = time.strftime("%Y%m%d")
-    started_today = sum(1 for m in all_m if m["id"].startswith(today))
-    if started_today >= MISSIONS_PER_DAY:
-        return f"Not started: daily limit of {MISSIONS_PER_DAY} missions reached (set JARVIS_MISSIONS_PER_DAY to change)."
-    slug = "".join(c if c.isalnum() else "-" for c in (name or goal).lower())[:30].strip("-") or "mission"
-    mid = time.strftime("%Y%m%d-%H%M%S-") + slug
-    root = MISSIONS / mid
-    (root / "workspace").mkdir(parents=True)
-    (root / "mission.json").write_text(json.dumps(
-        {"id": mid, "name": name or goal[:60], "goal": goal, "status": "queued", "created": time.time(),
-         "max_actions": max(10, min(int(max_actions), 250))}, indent=2))
-    r = subprocess.run(
-        ["sudo", "systemd-run", f"--unit=jarvis-mission-{mid}", "--uid=jarvis", "--gid=jarvis",
-         "--setenv=HOME=/home/jarvis", "--collect", "--quiet",
-         f"--property=RuntimeMaxSec={MISSION_MAX_MINUTES * 60}",
-         "/opt/jarvis-mcp/venv/bin/python", "/opt/jarvis-mcp/mission.py", mid],
-        capture_output=True, text=True)
-    if r.returncode != 0:
-        return f"failed to start mission: {r.stderr.strip()}"
-    return f"Mission {mid} started. Workspace: {root / 'workspace'}"
-
-
-@mcp.tool()
-def mission_status(mission_id: str, lines: int = 15) -> str:
-    """Status of a mission: state, current team member, recent activity, and the final REPORT.md when done."""
-    m = _mission(mission_id)
-    out = [f"{m['id']}: {m['status']} (stage: {m.get('stage', '-')})", f"goal: {m['goal']}"]
-    if m.get("cost_usd") is not None:
-        out.append(f"turns: {m.get('turns')}, cost: ${m['cost_usd']:.2f}")
-    out += ["--- recent activity ---", *_feed_tail(mission_id, lines)]
-    report = MISSIONS / mission_id / "workspace" / "REPORT.md"
-    if report.exists():
-        out += ["--- REPORT.md ---", report.read_text()]
-    return _clip("\n".join(out))
-
-
-@mcp.tool()
-def mission_list() -> str:
-    """List all missions, newest first, with their status."""
-    rows = []
-    for p in sorted(MISSIONS.glob("*/mission.json"), reverse=True)[:30]:
-        m = json.loads(p.read_text())
-        rows.append(f"{m['id']}  [{m['status']}]  {m['name']}")
-    return "\n".join(rows) or "(no missions yet)"
-
-
-@mcp.tool()
 def lab_status() -> str:
     """One short summary of the whole lab: VM health, Jarvis services, Proxmox nodes, router, internet, the PC,
     missions, kill switch and today's errors. Use this first, instead of several commands, to check how things are."""
@@ -464,12 +375,6 @@ def stop_everything(reason: str = "") -> str:
     return f"Kill switch engaged. Stopped {len(stopped)} mission(s); PC control and new missions are off until resumed in the HUD."
 
 
-@mcp.tool()
-def mission_stop(mission_id: str) -> str:
-    """Stop a running mission immediately. Work done so far stays in its workspace."""
-    return _stop_mission(mission_id)
-
-
 def _stop_mission(mission_id: str) -> str:
     _mission(mission_id)
     subprocess.run(["sudo", "systemctl", "stop", f"jarvis-mission-{mission_id}"], capture_output=True)
@@ -491,6 +396,9 @@ ALLOWED_NETS = [
     for n in os.environ.get("JARVIS_ALLOWED_IPS", "160.79.104.0/21,153.61.208.0/20").split(",")
     if n.strip()
 ]
+
+import free_task  # noqa: E402  (free-model PC jobs; zero Claude usage)
+free_task.register(mcp, _pc, KILL)
 
 PLUGINS = Path("/opt/jarvis-mcp/plugins")
 
