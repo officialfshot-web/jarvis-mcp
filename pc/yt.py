@@ -82,6 +82,8 @@ def status(page) -> str:
     s = video(page, "const mp = document.querySelector('#movie_player'); return {p: e.paused, t: e.currentTime, "
                     "d: e.duration, v: e.volume, m: e.muted, ad: !!(mp && mp.classList.contains('ad-showing'))};")
     ubol = "ubol on" if ubol_on() else "ubol off"
+    if page.evaluate("() => !!document.querySelector('ytd-masthead a[href*=\"ServiceLogin\"], #masthead a[href*=\"accounts.google.com\"]')"):
+        ubol += " | SIGNED OUT: sign in once in the yt Chrome window"
     if s is None:
         return f"no video on page ({ubol}): " + page.url[:80]
     title = page.title().removesuffix(" - YouTube")
@@ -100,12 +102,22 @@ def play(page, url: str) -> str:
 
 
 def first_watch_link(page, sel: str, ms: int):
-    try:
-        page.wait_for_selector(sel, timeout=ms)
-    except Exception:
-        return None
-    href = page.eval_on_selector(sel, "a => a.href")
-    return href if "/watch" in href else None
+    """First video link: YouTube's current markup first, then (if a redesign broke it) any /watch?v= link in
+    the main column, so it degrades to 'some top video' instead of failing. Ads and Shorts shelves are skipped."""
+    generic = "#primary a[href*='/watch?v='], #contents a[href*='/watch?v=']"
+    for s, t in ((sel, ms), (generic, 2500)):
+        try:
+            page.wait_for_selector(s, timeout=t, state="attached")  # first match may be hidden; JS picks a visible one
+        except Exception:
+            continue
+        href = page.evaluate("""s => {
+            const L = [...document.querySelectorAll(s)].filter(a => a.href.includes('/watch?v=') && !a.closest(
+                'ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, ' +
+                'ytd-video-masthead-ad-v3-renderer, #masthead-ad, #player, .ytp-chrome-top'));
+            return ((L.find(a => a.offsetParent !== null) || L[0]) || {}).href || null; }""", s)
+        if href:
+            return href
+    return None
 
 
 def yt_pids() -> list:
@@ -154,7 +166,7 @@ def main():
             out(play(page, arg))
         if cmd == "play_home":
             page.goto(HOME, wait_until="domcontentloaded", timeout=9000)
-            href = first_watch_link(page, "ytd-rich-item-renderer a#thumbnail[href*='/watch']", 5000)
+            href = first_watch_link(page, "ytd-rich-item-renderer a[href*='/watch?v=']", 5000)
             if not href:
                 out("error: home feed is empty (this profile has no sign-in/history); use search", 1)
             out(play(page, href))
@@ -162,7 +174,7 @@ def main():
             if not arg:
                 out("error: search needs a query", 1)
             page.goto(HOME + "results?search_query=" + urllib.parse.quote_plus(arg), wait_until="domcontentloaded", timeout=9000)
-            href = first_watch_link(page, "ytd-video-renderer a#thumbnail[href*='/watch']", 6000)
+            href = first_watch_link(page, "ytd-video-renderer a[href*='/watch?v=']", 6000)
             out(play(page, href) if href else f"error: no results for {arg!r}", 0 if href else 1)
         if cmd == "next":
             # Next button's link, else the first related video (live streams have no Next link)
@@ -179,6 +191,12 @@ def main():
             if video(page, js[cmd]) is None:
                 out("error: no video on page", 1)
             time.sleep(0.4)
+            if cmd == "pause" or (cmd == "toggle" and video(page, "return e.paused;")):
+                for _ in range(3):  # YouTube's player can restart a video that is still starting up; pause until it sticks
+                    time.sleep(0.8)
+                    if video(page, "return e.paused;"):
+                        break
+                    video(page, "e.pause(); return true;")
             out(status(page))
         if cmd == "volume":
             if not arg.isdigit() or int(arg) > 100:

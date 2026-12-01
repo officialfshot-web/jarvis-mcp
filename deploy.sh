@@ -46,5 +46,16 @@ CANDIDATE=0
 # 4. Passed: commit and swap in
 git add -A
 git commit -q -m "$MSG" && echo "committed: $MSG" || echo "nothing new to commit"
+# Don't cut off a running free_task job: wait up to 150s until the newest START has its END.
+# A START with no log activity for 15 min is a crashed job and is ignored.
+LOG=/home/jarvis/jarvis/logs/free_task.log
+for i in $(seq 1 30); do
+    last=$(grep -hoE '\] (START|END) ' "$LOG" 2>/dev/null | tail -1)
+    age=$(( $(date +%s) - $(stat -c %Y "$LOG" 2>/dev/null || echo 0) ))
+    [[ "$last" == *START* && $age -lt 900 ]] || break
+    [ "$i" = 1 ] && echo "waiting for the running free_task job to finish..."
+    [ "$i" = 30 ] && echo "job still running after 150s; restarting anyway"
+    sleep 5
+done
 systemd-run --quiet --on-active=3 --unit="jarvis-restart-$(date +%s)" systemctl restart jarvis-mcp.service
 echo "DEPLOYED: tests passed, Jarvis restarting in 3s."

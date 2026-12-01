@@ -14,12 +14,74 @@ from ctypes import wintypes
 
 u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
 u32.GetForegroundWindow.restype = wintypes.HWND
+# 64-bit handles: without these, ctypes truncates them to 32-bit ints
+u32.GetClipboardData.restype = u32.SetClipboardData.restype = ctypes.c_void_p
+u32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+k32.GlobalAlloc.restype = k32.GlobalLock.restype = ctypes.c_void_p
+k32.GlobalLock.argtypes = k32.GlobalUnlock.argtypes = k32.GlobalSize.argtypes = [ctypes.c_void_p]
+k32.GlobalSize.restype = ctypes.c_size_t
+u32.OpenInputDesktop.restype = ctypes.c_void_p
+u32.SwitchDesktop.argtypes = u32.CloseDesktop.argtypes = [ctypes.c_void_p]
 VK_MENU, KEYUP, SW_RESTORE, SW_MINIMIZE = 0x12, 2, 9, 6
 
 
 def out(msg: str):
     print(msg[:200], flush=True)
     sys.exit(0 if msg.startswith("ok") else 1)
+
+
+def locked() -> bool:
+    """True on the lock screen / UAC secure desktop: input can't reach the user's desktop then."""
+    h = u32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP
+    if not h:
+        return True
+    ok = u32.SwitchDesktop(h)
+    u32.CloseDesktop(h)
+    return not ok
+
+
+def open_clip() -> bool:
+    for _ in range(20):  # another app may hold the clipboard for a moment
+        if u32.OpenClipboard(None):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def clip_save() -> list:
+    """Every memory-based clipboard format (text, images as DIB, copied files, HTML...)."""
+    saved = []
+    if not open_clip():
+        return saved
+    try:
+        f = u32.EnumClipboardFormats(0)
+        while f:
+            h = u32.GetClipboardData(f)
+            size = k32.GlobalSize(h) if h else 0  # GDI-handle formats report 0 and are skipped (DIB covers images)
+            if size:
+                p = k32.GlobalLock(h)
+                if p:
+                    saved.append((f, ctypes.string_at(p, size)))
+                    k32.GlobalUnlock(h)
+            f = u32.EnumClipboardFormats(f)
+    finally:
+        u32.CloseClipboard()
+    return saved
+
+
+def clip_restore(saved: list):
+    if not open_clip():
+        return
+    try:
+        u32.EmptyClipboard()
+        for f, data in saved:
+            h = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE; the clipboard owns it after SetClipboardData
+            p = k32.GlobalLock(h)
+            ctypes.memmove(p, data, len(data))
+            k32.GlobalUnlock(h)
+            u32.SetClipboardData(f, h)
+    finally:
+        u32.CloseClipboard()
 
 
 def exe_of(hwnd) -> str:
@@ -102,6 +164,8 @@ def force_front(hwnd) -> bool:
 
 def focus(name: str):
     """Returns (hwnd, note) or calls out() with a failure line."""
+    if locked():
+        out("failed: the PC is locked (sign in on the Lenovo first); nothing was typed or clicked")
     tried = []
     hwnd, title = find(name)
     if not hwnd:
@@ -129,6 +193,15 @@ def focus(name: str):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     name = base64.b64decode(sys.argv[2]).decode() if len(sys.argv) > 2 else ""
+    if cmd == "locked":  # used by the agent before clicks/keys
+        out("ok: locked" if locked() else "ok: unlocked")
+    if cmd == "cliptest":  # self-check: an image survives save -> overwrite -> restore
+        import pyperclip
+        before = clip_save()
+        pyperclip.copy("x")
+        clip_restore(before)
+        after = clip_save()
+        out(f"ok: {len(before)} formats saved, {len(after)} restored, identical={before == after}")
     if cmd == "focus" and name:
         hwnd, note = focus(name)
         out(f"ok: {note} is in front")
@@ -137,18 +210,18 @@ def main():
         import pyperclip
         text = base64.b64decode(sys.argv[3]).decode()
         hwnd, note = focus(name)
-        old = pyperclip.paste()  # shortcut: only text clipboard content is restored, not images/files
+        old = clip_save()
         pyperclip.copy(text)
         pyautogui.hotkey("ctrl", "v")
         time.sleep(0.4)
         if u32.GetForegroundWindow() != hwnd:
-            pyperclip.copy(old)
-            out(f"failed: focus moved away from {name!r} while pasting")
+            clip_restore(old)
+            out(f"failed: focus moved away from {name!r} while pasting (a pop-up?); retry")
         enter = len(sys.argv) > 4 and sys.argv[4] == "enter"
         if enter:
             pyautogui.press("enter")
         time.sleep(0.3)
-        pyperclip.copy(old)
+        clip_restore(old)
         out(f"ok: pasted {len(text)} chars into {note}{', pressed Enter' if enter else ' (no Enter)'}")
     out("failed: usage focus <name_b64> | type <name_b64> <text_b64> [enter]")
 

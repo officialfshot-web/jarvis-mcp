@@ -1,2 +1,2 @@
 PC-side files (copies). Live versions: %USERPROFILE%\jarvis\yt.py, %USERPROFILE%\jarvis\winctl.py.
-To restore: copy back to the Lenovo. Recipes are generated from yt_recipe_template.ps1.
+To install or restore on the Lenovo (hash-verified, keeps .bak): sudo python3 pc/push.py pc/yt.py '$env:USERPROFILE\jarvis\yt.py'

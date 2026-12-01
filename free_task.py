@@ -25,6 +25,29 @@ AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running an
 RAW_SECONDS = 30
 BUSY = threading.Lock()  # one AI job at a time (a repeated call used to start a second copy)
 PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used to eat 150s here)
+YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding the argument or 0)
+    (r"^(?:play|search(?: for)?|put on|find)\s+(.+?)\s+on (?:youtube|yt)$", "search", 1),
+    (r"^(?:youtube|yt)\s+(?:search(?: for)?|play)\s+(.+)$", "search", 1),
+    (r"^play (?:my )?(?:youtube|yt)(?: home(?:page)?| feed)?$|^(?:youtube|yt) play_home$", "play_home", 0),
+    (r"^(?:pause|stop playing) (?:the )?(?:youtube|yt|video|music)$|^(?:youtube|yt) pause$", "pause", 0),
+    (r"^(?:resume|unpause|continue) (?:the )?(?:youtube|yt|video|music)$|^(?:youtube|yt) resume$", "resume", 0),
+    (r"^(?:next|skip)(?: (?:youtube|yt))?(?: video| song)?$|^(?:youtube|yt) next$", "next", 0),
+    (r"^(?:youtube |yt )?volume (?:to )?(\d{1,3})%?$", "volume", 1),
+    (r"^(?:stop|close|quit) (?:youtube|yt)$|^(?:youtube|yt) stop$", "stop", 0),
+    (r"^(?:what'?s playing|(?:youtube|yt) status)\??$", "status", 0),
+]
+
+
+def yt_intent(goal: str):
+    """(command, arg) when the goal is a plain YouTube request, else None."""
+    g = re.sub(r"[.!]+$", "", goal.strip().lower())
+    for pat, cmd, grp in YT_INTENTS:
+        m = re.match(pat, g)
+        if m:
+            return cmd, (m.group(grp) if grp else "")
+    return None
+
+
 RAW_CMD = re.compile(r"^\s*(?:[&.$]|[a-z]+-[a-z]+\b|(?:ping|ipconfig|dir|ls|cd|echo|cat|winget|git|py|python|"
                      r"npm|node|tasklist|taskkill|whoami|hostname|systeminfo|netstat|nslookup|curl|choco)\b)", re.I)
 OPEN_URL = r"""
@@ -52,10 +75,14 @@ if n:
   time.sleep(0.5)
 print('opened; front window:',w.getActiveWindowTitle())
 """
-UI_PY = "import pyautogui as g,sys;g.FAILSAFE=False;W,H=g.size();"  # click coords are 0-1000 of the screen
+# click coords are 0-1000 of the screen; on the lock screen every UI step stops with one clear line
+UI_PY = ("import pyautogui as g,sys,ctypes;U=ctypes.windll.user32;U.OpenInputDesktop.restype=ctypes.c_void_p;"
+         "U.SwitchDesktop.argtypes=[ctypes.c_void_p];_d=U.OpenInputDesktop(0,0,256);"
+         "_d and U.SwitchDesktop(_d) or (print('failed: the PC is locked, sign in on the Lenovo first'),sys.exit(1));"
+         "g.FAILSAFE=False;W,H=g.size();")
 BUILD_SECONDS = 900
 FEED_CHARS = 500
-CHUNK = 24000  # base64 chars per PowerShell call
+CHUNK = 6000  # base64 chars per call: the agent wraps commands (~3x) and Windows caps a command line at 32k
 LOG = Path.home() / "jarvis" / "logs" / "free_task.log"
 STATS = LOG.with_name("free_task_stats.json")
 JOBS = Path.home() / "jarvis" / "jobs"
@@ -65,9 +92,10 @@ GROQ_PREFS = [m.strip() for m in os.environ.get(
     "FREE_TASK_GROQ_MODELS", os.environ.get("FREE_TASK_GROQ_MODEL", "openai/gpt-oss-120b")).split(",") if m.strip()]
 _GROQ_LIVE: list = []  # resolved [primary, second]; cleared on a 404 so the next call re-resolves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
-MAX_OUT = {"groq": 65536, "qwen": 40960, "gemini": 65536}  # each model's max output tokens
+GEMINI2_MODEL = os.environ.get("FREE_TASK_GEMINI2_MODEL", "gemini-flash-lite-latest")  # own daily quota on the free tier
+MAX_OUT = {"groq": 65536, "qwen": 40960, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
-DAILY_TOKENS = {"groq": 200_000, "qwen": 500_000, "gemini": 2_000_000}
+DAILY_TOKENS = {"groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
 NEAR_LIMIT = 0.9  # skip a provider once it has used this share of its daily tokens
 UI_EXT = (".html", ".htm", ".css", ".svg", ".jsx", ".tsx", ".vue")
 UI_WORDS = re.compile(r"\b(page|site|website|dashboard|hud|ui|app|landing|html|css|design|game|portfolio|"
@@ -284,7 +312,7 @@ def _groq_models() -> list:
 
 
 def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
-            temperature: float = 0.1) -> tuple[str, bool, int]:
+            temperature: float = 0.1, model: str = "") -> tuple[str, bool, int]:
     """Returns (text, cut_off, tokens_used)."""
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
@@ -295,7 +323,7 @@ def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: in
     cfg = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if json_mode:
         cfg["responseMimeType"] = "application/json"
-    r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+    r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{model or GEMINI_MODEL}:generateContent",
               {"systemInstruction": {"parts": [{"text": sys_txt}]}, "contents": contents, "generationConfig": cfg},
               {"x-goog-api-key": key}, timeout)
     cand = r["candidates"][0]
@@ -303,7 +331,12 @@ def _gemini(messages: list, timeout: int, json_mode: bool = True, max_tokens: in
     return text, cand.get("finishReason") == "MAX_TOKENS", int(r.get("usageMetadata", {}).get("totalTokenCount", 0))
 
 
-PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini}
+def _gemini2(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
+             temperature: float = 0.1) -> tuple[str, bool, int]:
+    return _gemini(messages, timeout, json_mode, max_tokens, temperature, GEMINI2_MODEL)
+
+
+PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2}
 
 
 def _locate(jpeg_b64: str, what: str) -> str:
@@ -597,7 +630,7 @@ def register(mcp, pc, kill: Path):
         rules = ("design", "code") if ui else ("code",)
         info = job["info"]
         info["style_ref"] = str(plan.get("style_ref", ""))[:120]
-        data = _call(["groq", "qwen", "gemini"], [
+        data = _call(["groq", "qwen", "gemini", "gemini2"], [
             {"role": "system", "content": _rules(BUILD_SYS, *rules)},
             {"role": "user", "content": f"Goal: {goal}\n\nSpec:\n{spec}\n\nFiles to create (exact paths):\n"
                                         + "\n".join(want) + f"\nOpen when done: {plan.get('open') or want[0]}"}],
@@ -608,7 +641,7 @@ def register(mcp, pc, kill: Path):
         if not files:
             return False, f"{job['providers']['build']} returned no usable files"
         info["summary"], info["review"], short = str(data.get("summary", ""))[:200], "skipped", "skipped"
-        order = ["gemini", "groq", "qwen"]
+        order = ["gemini", "groq", "qwen", "gemini2"]
         if deadline - time.time() < 150 or all(_near_limit(n) for n in order):
             info["review"] = "skipped (no time or token budget left)"
         else:
@@ -732,7 +765,7 @@ def register(mcp, pc, kill: Path):
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         try:
             t1 = time.time()
-            plan = _call(["groq", "gemini"], [
+            plan = _call(["groq", "gemini", "gemini2"], [
                 {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
                                                      *(("design",) if UI_WORDS.search(goal) else ()))},
                 {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)
@@ -773,6 +806,13 @@ def register(mcp, pc, kill: Path):
     def dispatch(goal: str, raw: bool) -> str:
         if raw or RAW_CMD.match(goal):
             return raw_run(goal)
+        yt = yt_intent(goal)
+        if yt:  # no model call: saves the free quota for real jobs
+            t0 = time.time()
+            ok, out = run_ps(f"& \"{WORKER}\\recipes\\yt_{yt[0]}.ps1\" '{yt[1].replace(chr(39), chr(39) * 2)}' 2>&1", 30)
+            line = (out.strip().splitlines() or [""])[-1][:180]
+            _log(f"[yt] {time.time() - t0:.1f}s {goal[:80]!r} -> {yt} -> {line!r}")
+            return f"{line} (yt {yt[0]}, no AI, {time.time() - t0:.1f}s)"
         if not BUSY.acquire(blocking=False):
             return "busy: another AI job is running; check last_result() shortly"
         box: list = []
@@ -857,4 +897,8 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
         assert str(e).count("not set") == 3, e
     assert RAW_CMD.match("Get-Process | select -first 1") and RAW_CMD.match("ipconfig /all")
     assert not RAW_CMD.match("Open youtube and play the first video")
+    assert yt_intent("Play lofi jazz on YouTube.") == ("search", "lofi jazz")
+    assert yt_intent("pause youtube") == ("pause", "") and yt_intent("volume 30") == ("volume", "30")
+    assert yt_intent("next video") == ("next", "") and yt_intent("play my youtube") == ("play_home", "")
+    assert yt_intent("open youtube and summarize the first video") is None
     print("free_task self-check ok")
