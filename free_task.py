@@ -30,8 +30,13 @@ OPEN_URL = r"""
 import pygetwindow as w,subprocess,time,os,webbrowser
 B=lambda:{x._hWnd:x for x in w.getAllWindows() if x.title.endswith(('Google Chrome','Edge','Firefox'))}
 a=B();u=URL
-c=[p for p in (os.path.expandvars(r'%ProgramFiles%\Google\Chrome\Application\chrome.exe'),os.path.expandvars(r'%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe')) if os.path.exists(p)]
-subprocess.Popen([c[0],'--new-window',u]) if c else webbrowser.open(u,new=1)
+import winreg
+try:  # the user's default browser (its profile is the signed-in one), in a new window we can find and focus
+  pid=winreg.QueryValueEx(winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice'),'ProgId')[0]
+  cmd=winreg.QueryValue(winreg.HKEY_CLASSES_ROOT,pid+r'\shell\open\command')
+  exe=cmd.split('"')[1] if cmd.startswith('"') else cmd.split()[0]
+except OSError: exe=''
+subprocess.Popen([exe,'--new-window',u]) if exe.lower().endswith(('chrome.exe','msedge.exe','brave.exe')) else webbrowser.open(u,new=1)
 n=None
 for _ in range(40):
   time.sleep(0.25);d=[v for h,v in B().items() if h not in a]
