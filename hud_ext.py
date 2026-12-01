@@ -153,6 +153,22 @@ def _tcp_ms(ip, port=8006, timeout=0.6):
         return None
 
 
+def _pve_resources():
+    tid, sec = os.environ.get("PVE_TOKEN_ID"), os.environ.get("PVE_TOKEN_SECRET")
+    if not tid or not sec:
+        return None
+    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    for ip in ("192.168.1.114", "192.168.1.115"):
+        try:
+            req = urllib.request.Request(f"https://{ip}:8006/api2/json/cluster/resources",
+                                         headers={"Authorization": f"PVEAPIToken={tid}={sec}"})
+            with urllib.request.urlopen(req, timeout=3, context=ctx) as r:
+                return json.loads(r.read())["data"]
+        except Exception:
+            continue
+    return None
+
+
 def lab() -> dict:
     with _lab_lock:
         if _lab["last"] and time.time() - _lab["t"] < 4:
@@ -174,6 +190,17 @@ def lab() -> dict:
         for name, ip in LAB_NODES:
             ms = _tcp_ms(ip)
             nodes.append({"name": name, "ip": ip, "online": ms is not None, "ms": ms})
+        res = _pve_resources()
+        if res:
+            pct = lambda u, m: round(100 * u / m, 1) if m else None
+            for n in nodes:
+                r = next((x for x in res if x.get("type") == "node" and x.get("node") == n["name"]), None)
+                if r:
+                    n.update({"cpu": round(100 * r.get("cpu", 0), 1), "cpus": r.get("maxcpu"),
+                              "mem": pct(r.get("mem", 0), r.get("maxmem")), "mem_total_gb": round(r.get("maxmem", 0) / 2**30, 1),
+                              "disk": pct(r.get("disk", 0), r.get("maxdisk")), "uptime_s": r.get("uptime"), "status": r.get("status")})
+                n["vms"] = [{"name": x.get("name"), "id": x.get("vmid"), "status": x.get("status")}
+                            for x in res if x.get("type") in ("qemu", "lxc") and x.get("node") == n["name"]]
         vm = {"name": "jarvis", "ip": "192.168.1.120", "online": True, "cpu": cpu,
               "mem": round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1),
               "mem_total_gb": round(mem["MemTotal"] / 1048576, 1),

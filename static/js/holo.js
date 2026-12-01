@@ -387,9 +387,15 @@ async function pollLab() {
       arc(n.cpu, (d.cpu || 0) / 100, 1.7, 1.85); arc(n.ram, (d.mem || 0) / 100, 2.0, 2.12);
       drawText(n.label, "JARVIS", `CPU ${d.cpu ?? "--"}%  RAM ${d.mem}%`, col);
     } else {
-      arc(n.cpu, on ? 1 : 0, 1.7, 1.85); arc(n.ram, on ? 1 : 0, 2.0, 2.12);
-      n.cpu.material.opacity = n.ram.material.opacity = on ? 0.35 : 0.95;
-      drawText(n.label, n.name.toUpperCase(), d ? (on ? `ONLINE  ${d.ms} ms` : "OFFLINE") : "NO SIGNAL", col);
+      if (d && d.cpu != null) {
+        arc(n.cpu, d.cpu / 100, 1.7, 1.85); arc(n.ram, (d.mem || 0) / 100, 2.0, 2.12);
+        n.cpu.material.opacity = n.ram.material.opacity = 0.95;
+        drawText(n.label, n.name.toUpperCase(), `CPU ${d.cpu}%  RAM ${d.mem}%`, col);
+      } else {
+        arc(n.cpu, on ? 1 : 0, 1.7, 1.85); arc(n.ram, on ? 1 : 0, 2.0, 2.12);
+        n.cpu.material.opacity = n.ram.material.opacity = on ? 0.35 : 0.95;
+        drawText(n.label, n.name.toUpperCase(), d ? (on ? `ONLINE  ${d.ms} ms` : "OFFLINE") : "NO SIGNAL", col);
+      }
     }
   }
   if (labCard && labCard.dataset.node) showCard(labCard.dataset.node, true);
@@ -428,7 +434,10 @@ async function showCard(node, refresh) {
   } else {
     const n = (d.nodes || []).find(x => x.name === node) || {};
     title = `${node.toUpperCase()} // PROXMOX NODE`;
-    list = [["Status", n.online ? "ONLINE" : "OFFLINE"], ["IP", n.ip], ["Latency", n.ms != null ? `${n.ms} ms` : "--"], ["Cluster", "homelab"], ["CPU / RAM", "needs Proxmox API token"]];
+    list = [["Status", n.online ? "ONLINE" : "OFFLINE"], ["IP", n.ip], ["Latency", n.ms != null ? `${n.ms} ms` : "--"], ["Cluster", "homelab"],
+      ["CPU", n.cpu != null ? `${n.cpu}% of ${n.cpus} cores` : "--"], ["RAM", n.mem != null ? `${n.mem}% of ${n.mem_total_gb} GB` : "--"],
+      ["Disk", n.disk != null ? `${n.disk}%` : "--"], ["Uptime", fmtUp(n.uptime_s)],
+      ...(n.vms || []).map(v => [`VM ${v.id} ${v.name}`, String(v.status).toUpperCase()])];
   }
   const fresh = !labCard;
   if (fresh) {
@@ -453,7 +462,7 @@ async function showCard(node, refresh) {
     const row = document.createElement("div"); row.style.display = "flex"; row.style.justifyContent = "space-between";
     const kk = document.createElement("span"); kk.textContent = k; kk.style.color = "rgba(207,239,255,.6)";
     const vv = document.createElement("span"); vv.textContent = val ?? "--";
-    if (/ONLINE|ACTIVE/.test(String(val))) vv.style.color = "#7dffb0"; else if (/OFFLINE|FAILED|INACTIVE/.test(String(val))) vv.style.color = "#ff5f5f";
+    if (/ONLINE|ACTIVE|RUNNING/.test(String(val))) vv.style.color = "#7dffb0"; else if (/OFFLINE|FAILED|INACTIVE|STOPPED/.test(String(val))) vv.style.color = "#ff5f5f";
     row.append(kk, vv); return row;
   });
   labCard.replaceChildren(head, ...rowsEl);
