@@ -68,7 +68,11 @@ const ms = v => isNum(v) ? (v < 1 ? "<1 ms" : Math.round(v) + " ms") : "Down";
 const fmtUp = h => h >= 48 ? Math.round(h / 24) + " days" : Math.round(h) + " h";
 const num = v => parseFloat(String(v ?? 0)) || 0;
 const F = "-apple-system,'Segoe UI Variable Display','Segoe UI',sans-serif";
-let S = null, H = null, W = null, shotImg = null, focus = null;
+let S = null, H = null, W = null, J = null, shotImg = null, focus = null;
+
+const dur = s => s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m";
+const fit = (g, t, max) => { g.font = `400 24px ${F}`; if (g.measureText(t).width <= max) return t;
+  while (t && g.measureText(t + "…").width > max) t = t.slice(0, -1); return t + "…"; };
 
 // ---------- Scene ----------
 const cv = $("gl");
@@ -175,6 +179,12 @@ const PANELS = [
         big(g, v, cx, cy, 78, "#fff", "left", 600); big(g, k, cx, cy + 44, 28, "rgba(220,240,255,.55)", "left", 400);
         if (pct != null) { g.fillStyle = "rgba(255,255,255,.1)"; g.fillRect(cx, cy + 66, w / 2 - 130, 6);
           g.fillStyle = "#5ac8fa"; g.fillRect(cx, cy + 66, (w / 2 - 130) * pct / 100, 6); } }); } },
+  { id: "jobs", title: "Background", a: 3.14, y: .6, w: 3.4, h: 2.2, draw(p) { const g = chrome(p), w = p.c.width;
+      if (!J) return; if (!J.length) return big(g, "Nothing running.", 52, 170, 36, "rgba(220,240,255,.6)", "left", 400);
+      J.slice(0, 3).forEach((j, i) => { const y = 150 + i * 135, run = j.status === "running";
+        big(g, "● " + j.name, 52, y, 32, run ? "#5ac8fa" : j.status === "done" ? "#30d158" : "#ff6b61", "left", 600);
+        big(g, j.status + " · " + dur(j.elapsed_s), w - 52, y, 26, "rgba(220,240,255,.6)", "right", 400);
+        (j.tail.length ? j.tail.slice(-2) : ["Working…"]).forEach((l, k) => big(g, fit(g, l, w - 104), 52, y + 38 + k * 32, 24, "rgba(220,240,255,.55)", "left", 400)); }); } },
   { id: "services", title: "Services", a: 2.35, y: .6, w: 2.6, h: 2, draw(p) { const g = chrome(p);
       const list = Object.entries(H?.services || {}).slice(0, 6).map(([k, v]) => [k, v, v !== "active"]);
       rows(g, p.c.width, list.length ? list : [["Checking…", ""]], 160); } },
@@ -296,11 +306,12 @@ function paint() { const sm = summary();
   showInfo(); }
 async function poll() { try { S = await api("/api/state"); paint(); } catch (e) { console.error(e); $("odot").className = "dot warn"; $("otext").textContent = "Error: " + (e.message || e); } }
 async function pollH() { try { H = await api("/api/health"); } catch { H = null; } }
+async function pollJ() { try { J = (await api("/api/jobs")).jobs; } catch { J = null; } }
 async function pollW() { try { const w = await api("/api/weather"); if (w.ok) W = w; } catch {} }
 function snap() { if (document.hidden || (S && !S.pc_online)) return; const i = new Image();
   i.onload = () => { shotImg = i; redraw(PANELS.find(p => p.id === "lenovo")); }; i.src = "/api/screen?t=" + Date.now(); }
-poll(); pollH(); pollW(); snap();
-setInterval(poll, 5000); setInterval(pollH, 30000); setInterval(pollW, 600000); setInterval(snap, 4000);
+poll(); pollH(); pollW(); pollJ(); snap();
+setInterval(poll, 5000); setInterval(pollJ, 5000); setInterval(pollH, 30000); setInterval(pollW, 600000); setInterval(snap, 4000);
 
 $("kill").addEventListener("click", async () => { if (!confirm("Stop everything Jarvis is doing?")) return;
   try { toast((await api("/api/action/kill", {})).text || "Stopped"); } catch (e) { toast("Failed: " + e.message); } poll(); });

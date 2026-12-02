@@ -445,5 +445,49 @@ def net_route(req):
     return JSONResponse(net(), headers={"Cache-Control": "no-store"})
 
 
-ROUTES = [Route("/api/health", health_route), Route("/api/weather", weather_route), Route("/api/net", net_route), Route("/api/lab", lab_route),
+JOBS = Path.home() / "work" / "jobs"
+
+
+def _proc_start(pid: int):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def _tail(path: Path, n: int = 3) -> list:
+    try:
+        with path.open("rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 4096))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    return [l.strip()[:200] for l in lines if l.strip()][-n:]
+
+
+def jobs() -> list:
+    """Background jobs started with ~/.local/bin/bgjob, running first, then newest."""
+    out = []
+    for p in JOBS.glob("*.json"):
+        try:
+            j = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        log, exit_file = Path(j["log"]), p.with_suffix(".exit")
+        if _proc_start(j["pid"]) == j.get("pstart"):
+            status, end = "running", time.time()
+        else:
+            code = exit_file.read_text().strip() if exit_file.exists() else None
+            status = "done" if code == "0" else f"failed ({code})" if code else "ended"
+            end = log.stat().st_mtime if log.exists() else j["started"]
+        out.append({"name": j["name"], "status": status, "started": j["started"],
+                    "elapsed_s": int(end - j["started"]), "tail": _tail(log)})
+    return sorted(out, key=lambda j: (j["status"] != "running", -j["started"]))[:6]
+
+
+def jobs_route(req):
+    return JSONResponse({"jobs": jobs()}, headers={"Cache-Control": "no-store"})
+
+
+ROUTES = [Route("/api/health", health_route), Route("/api/weather", weather_route), Route("/api/net", net_route), Route("/api/lab", lab_route), Route("/api/jobs", jobs_route),
           Mount("/static", StaticFiles(directory=HERE / "static", check_dir=False), name="static")]

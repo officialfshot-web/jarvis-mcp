@@ -46,6 +46,8 @@ CANDIDATE=0
 # 4. Passed: commit and swap in
 git add -A
 git commit -q -m "$MSG" && echo "committed: $MSG" || echo "nothing new to commit"
+# Offsite copy: a failed push never blocks the deploy
+timeout 30 git push -q origin HEAD:main >/dev/null 2>&1 && echo "pushed to GitHub" || echo "GitHub push failed (deploy continues; check the deploy key)"
 # Don't cut off a running free_task job: wait up to 150s until the newest START has its END.
 # A START with no log activity for 15 min is a crashed job and is ignored.
 LOG=/home/jarvis/jarvis/logs/free_task.log
