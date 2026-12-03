@@ -31,3 +31,8 @@ Updated: 2026-12-03 (voice session)
 - Broken recipes are auto-deleted on failed replay; AI redoes the job and saves a fresh recipe.
 - Failed action jobs: a free model writes a one-line lesson to ~/work/data/learned_rules.md (max 30), fed into the action prompt.
 - recipes tool: list | delete | rules | clear_rule. Recipe files are plain JSON, fine up to thousands.
+
+## Autonomy (added later)
+- vm_task DISABLED: the owner wants no free-model changes on the server. Server fixes = plain restarts/rollback only.
+- Selftest auto-restarts down services (no AI).
+- autonomy.py: phone commands (ntfy topic JARVIS_CMD_TOPIC, message "<PIN> <goal>", in env file) and schedule (~/work/data/schedule.json) run PC jobs via free_task; results pushed to phone.

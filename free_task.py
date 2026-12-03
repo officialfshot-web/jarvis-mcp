@@ -935,6 +935,8 @@ def register(mcp, pc, kill: Path):
         _log(f"[raw] {secs:.1f}s {cmd[:200]!r} -> {line!r}")
         return line
 
+    globals()['DISPATCH'] = lambda g, r=False: dispatch(g, r)
+
     def dispatch(goal: str, raw: bool) -> str:
         if raw or RAW_CMD.match(goal):
             return raw_run(goal)

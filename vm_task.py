@@ -62,8 +62,8 @@ def register(mcp):
             lr.write_text("\n".join(keep) + ("\n" if keep else "")); return f"removed {len(ls) - len(keep)} rule(s)"
         return "action must be list, delete, rules or clear_rule"
 
-    @mcp.tool()
-    def vm_task(goal: str, save: bool = False, fresh: bool = False) -> str:
+    def vm_task(  # disabled: the owner wants no free-model changes on the server
+        goal: str, save: bool = False, fresh: bool = False) -> str:
         """Do a whole job on the Jarvis VM (bash, sudo) using FREE models only (Groq/Gemini, no Claude usage):
         fix or edit Jarvis code in /opt/jarvis-mcp, check services, read logs, install things.
         save=True keeps the working commands as a recipe; the same goal later replays with 0 tokens

@@ -408,6 +408,8 @@ import free_task  # noqa: E402  (free-model PC jobs; zero Claude usage)
 free_task.register(mcp, _pc, KILL)
 import vm_task  # noqa: E402  (free-model VM jobs; zero Claude usage)
 vm_task.register(mcp)
+import autonomy  # noqa: E402  (phone commands + schedule, PC only)
+autonomy.start()
 
 PLUGINS = Path("/opt/jarvis-mcp/plugins")
 
