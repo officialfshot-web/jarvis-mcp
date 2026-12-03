@@ -31,7 +31,7 @@ def run(goal, why):
 
 
 def loop():
-    since = "now"
+    since = str(int(time.time()))
     while True:
         try:
             if CMD and PIN:
