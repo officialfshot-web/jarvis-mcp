@@ -1,0 +1,28 @@
+# Jarvis handoff - where we left off (read this first)
+Updated: 2026-12-03 (voice session)
+
+## Done this session
+- write_file: falls back to sudo on root-owned paths (was crashing).
+- vm_task(goal, save, fresh): free models run bash jobs on the VM itself. save=True stores a 0-token recipe.
+  Must investigate (grep/sed) before deciding. Writes to the inbox when stuck.
+- free_task ACTION mode: successful jobs saved to ~/work/data/pc_recipes.json, replayed with 0 tokens
+  (fuzzy match, filler words ignored). Put "fresh" in the goal to skip the recipe.
+- Model chain (6): groq -> qwen(groq) -> gemini -> gemini2 -> openrouter (free model, key in env file) -> ollama
+  (qwen2.5:1.5b on the VM, never rate-limited, weak - simple jobs only).
+- Watchdog (jarvis-watchdog.timer, every 5 min): snapshots good code to /var/lib/jarvis/lastgood,
+  restarts if down, rolls back if still down.
+- Selftest (jarvis-selftest.timer, 04:00): checks models, services, PC tunnel -> ~/work/data/selftest.log.
+- Inbox ~/work/data/jarvis_inbox.md: new lines get pushed to the owner's phone via ntfy (alerts.py).
+- URLs open as a new tab in the existing Chrome window (no more new windows). Chrome has --force-renderer-accessibility.
+- PC ocrclick.py no longer crashes when it finds a word without a box.
+
+## Open / next
+- Cerebras key not set up yet (optional). the owner copies the key, then save it the same way as OpenRouter.
+- The Chrome accessibility flag only works after Chrome fully restarts; only 1 shortcut was patched.
+- Remote web clicking is still unreliable; prefer run_steps / click tools over free_task for websites.
+- Free models are bad at copying keys off pages: have the owner copy them himself.
+
+## Rules from the owner
+- Keep Claude usage low: free models do the work, Claude relays. Bundle commands, keep output short.
+- Visual builds (sites/HUDs) go to Claude, not the free models.
+- Never open piles of browser windows.
