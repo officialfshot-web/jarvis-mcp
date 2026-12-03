@@ -5,6 +5,7 @@
 set -uo pipefail
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 cd /opt/jarvis-mcp
+python3 tools/make_index.py >/dev/null 2>&1 || true
 MSG="${1:-update}"
 PORT=8799
 CANDIDATE=0

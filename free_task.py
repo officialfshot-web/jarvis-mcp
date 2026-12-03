@@ -832,48 +832,10 @@ def register(mcp, pc, kill: Path):
         th.join(AI_SECONDS)
         return box[0] if box else f"still running after {AI_SECONDS}s (build job); check last_result() later"
 
-    @mcp.tool()
-    def free_task(goal: str, raw: bool = False) -> str:
-        """Do a whole job on the user's Windows PC using FREE models only (Gemini + Groq, no Claude usage).
-        A plan stage writes a detailed spec, then: BUILD mode (anything that creates files: pages, apps, scripts)
-        writes complete files to the PC, reviews them once and opens the result in Chrome (max 15 min);
-        ACTION mode (open apps, type, click, run commands) runs PowerShell steps (max 15 steps / 5 min).
-        Destructive commands are blocked unless the goal says 'allow destructive'. Returns one short line;
-        last_result() gives details. raw=True (or a goal that is a plain command) runs it as PowerShell at once (30s).
-        UI work (click/type/keys/URLs) runs in the real desktop. AI jobs return within 120s."""
-        return dispatch(goal, raw)
 
-    @mcp.tool()
-    def focus_app(name: str) -> str:
-        """Bring a window on the Lenovo to the front (title or program name, e.g. 'Claude', 'chrome', 'Notepad').
-        Launches it if not running, verifies it is in the foreground, retries by relaunching. One line."""
-        return winctl("focus", name)[1][:200]
 
-    @mcp.tool()
-    def type_into(app: str, text: str, enter: bool = False) -> str:
-        """Focus an app on the Lenovo, verify it is in front, paste text via the clipboard (newlines kept, the
-        clipboard is restored after) and press Enter only if enter=True. One line."""
-        return winctl("type", app, text, *(["enter"] if enter else []))[1][:200]
 
-    @mcp.tool()
-    def do_task(goal: str, raw: bool = False) -> str:
-        """PC job on the Lenovo. raw=True or a plain PowerShell command: runs it directly (<30s, no AI).
-        Otherwise free models (Groq, Gemini fallback) plan and act, incl. real clicks/typing/keys. Max 120s. One line."""
-        return dispatch(goal, raw)
 
-    @mcp.tool()
-    def cancel_task() -> str:
-        """Stop ONLY the AI PC job running now (do_task / free_task), without the kill switch.
-        Use when the user says stop / cancel that task. It stops at its next step; new jobs can start right after."""
-        if not BUSY.locked():
-            return "No AI job is running."
-        CANCEL.set()
-        _log("[cancel] cancel_task requested")
-        for _ in range(60):
-            if not BUSY.locked():
-                return "Cancelled: the running job stopped. You can start a new one now."
-            time.sleep(0.5)
-        return "Cancel requested; the job is finishing its current model call and will stop at the next step."
 
     def uia(action: str, name: str = "", text: str = "", window: str = "") -> str:
         b = [base64.b64encode(x.encode()).decode() if x else "-" for x in (name, text, window)]
@@ -883,24 +845,8 @@ def register(mcp, pc, kill: Path):
         _log(f"[uia] {action} {name[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
         return ("" if ok else "failed: ") + line[:600]
 
-    @mcp.tool()
-    def click_text(name: str, window: str = "") -> str:
-        """Click a button, link, tab or menu item on the user's PC by its visible name, using Windows UI
-        Automation: NO screenshot, NO AI, about 1-3 s. Works in Chrome pages and normal apps.
-        window = part of the window title (default: the window in front). Prefer this over screenshots/do_task."""
-        return uia("click", name, "", window)
 
-    @mcp.tool()
-    def fill_text(field: str, text: str, window: str = "") -> str:
-        """Type text into a field on the PC found by its visible name/label (e.g. 'Username', 'Search'),
-        via UI Automation + clipboard paste. No screenshot, no AI."""
-        return uia("fill", field, text, window)
 
-    @mcp.tool()
-    def list_clickables(window: str = "") -> str:
-        """List the named buttons, links and fields in a PC window (default: the window in front) so you can
-        pick one for click_text / fill_text. No screenshot, no AI."""
-        return uia("list", "", "", window)
 
     def ocr(action: str, text: str = "", window: str = "", double: bool = False) -> str:
         b = [base64.b64encode(x.encode()).decode() if x else "-" for x in (text, window)]
@@ -910,52 +856,13 @@ def register(mcp, pc, kill: Path):
         _log(f"[ocr] {action} {text[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
         return ("" if ok else "failed: ") + line[:1500]
 
-    @mcp.tool()
-    def click_screen_text(text: str, window: str = "", double: bool = False) -> str:
-        """Click visible TEXT anywhere on the PC screen, including inside games and apps that draw their own UI
-        (Roblox etc.), using the built-in Windows OCR locally: no AI, no tokens, nothing sent anywhere.
-        window = part of the window title (default: the window in front). Try click_text first for normal apps/Chrome."""
-        return ocr("click", text, window, double)
 
-    @mcp.tool()
-    def read_screen_text(window: str = "") -> str:
-        """Read all text visible in a PC window (default: the window in front) with local Windows OCR. No AI, no tokens."""
-        return ocr("read", "", window)
 
-    @mcp.tool()
-    def claude_usage() -> str:
-        """the owner's Claude plan usage (current session %, weekly %, reset times, credits). Opens claude.ai/settings/usage
-        in his logged-in Chrome, reads the text via UI Automation (no screenshot, no AI), then closes only that tab."""
-        b = base64.b64encode(b"Claude").decode()
-        ps = ("Start-Process chrome -ArgumentList '--profile-directory=Default','https://claude.ai/settings/usage'; Start-Sleep 7; "
-              f"$o = py \"$env:USERPROFILE\\jarvis\\uiclick.py\" text - - {b} 2>&1 | Select-Object -Last 1; "
-              "$sh = New-Object -ComObject WScript.Shell; if ((Get-Process chrome | ? MainWindowTitle | Select -Expand MainWindowTitle -First 1) -match 'Claude') "
-              "{ $sh.AppActivate('Claude') | Out-Null; Start-Sleep -Milliseconds 300; $sh.SendKeys('^w') }; $o")
-        ok, out = run_ps(ps, 45)
-        text = " ".join(l for l in out.splitlines() if not l.startswith("exit "))
-        i = text.find("Your usage")
-        if i < 0:
-            return "failed: couldn't read the usage page: " + text[-300:]
-        j = text.find("Learn more", i)
-        return text[i:j if j > 0 else i + 900].strip()
 
-    @mcp.tool()
-    def last_result() -> str:
-        """3-line summary of the latest free_task job (goal and mode, result, files, providers and tokens)."""
-        dirs = sorted(JOBS.glob("*-*")) if JOBS.exists() else []
-        if not dirs:
-            return "No free_task jobs yet."
-        d = dirs[-1]
-        try:
-            r = json.loads((d / "result.json").read_text())
-        except (OSError, ValueError):
-            return f"Latest job {d.name} has no result yet (still running?)."
-        files = ", ".join(f"{f['path']} ({f['size'] / 1024:.1f} KB)" for f in r.get("files", []))
-        prov = ", ".join(f"{k}={v}" for k, v in r.get("providers", {}).items())
-        tok = ", ".join(f"{k} {v}" for k, v in r.get("tokens", {}).items())
-        return (f"{d.name} {r.get('mode')} job ({r.get('seconds')}s): {str(r.get('goal', ''))[:100]}\n"
-                f"{r.get('line', '')[:200]}\n"
-                f"{('Files: ' + files + ' | ') if files else ''}Providers: {prov or '-'} | Tokens: {tok or '-'} | Saved: {d}")
+    _ns = {**globals(), **locals()}  # each tool lives in tools/<name>.py
+    for _n in ['free_task', 'focus_app', 'type_into', 'do_task', 'cancel_task', 'click_text', 'fill_text', 'list_clickables', 'click_screen_text', 'read_screen_text', 'claude_usage', 'last_result', 'wait_for_text', 'run_steps']:
+        _p = '/opt/jarvis-mcp/tools' + '/' + _n + '.py'
+        exec(compile(open(_p).read(), _p, 'exec'), _ns)
 
 
 if __name__ == "__main__":  # self-check: python3 free_task.py
