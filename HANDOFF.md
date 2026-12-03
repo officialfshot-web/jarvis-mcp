@@ -26,3 +26,8 @@ Updated: 2026-12-03 (voice session)
 - Keep Claude usage low: free models do the work, Claude relays. Bundle commands, keep output short.
 - Visual builds (sites/HUDs) go to Claude, not the free models.
 - Never open piles of browser windows.
+
+## Added later (same night)
+- Broken recipes are auto-deleted on failed replay; AI redoes the job and saves a fresh recipe.
+- Failed action jobs: a free model writes a one-line lesson to ~/work/data/learned_rules.md (max 30), fed into the action prompt.
+- recipes tool: list | delete | rules | clear_rule. Recipe files are plain JSON, fine up to thousands.

@@ -37,6 +37,32 @@ def _run(cmd, t=60):
 
 def register(mcp):
     @mcp.tool()
+    def recipes(action: str = "list", name: str = "") -> str:
+        """Jarvis's saved 0-token recipes and learned rules. action: list | delete (name = recipe, from list) |
+        rules (show learned lessons) | clear_rule (name = words in the rule to remove). Short output."""
+        pc, vm = Path("/home/jarvis/work/data/pc_recipes.json"), RECIPES
+        lr = Path("/home/jarvis/work/data/learned_rules.md")
+        def ld(f):
+            try: return json.loads(f.read_text())
+            except Exception: return {}
+        if action == "list":
+            a, b = ld(pc), ld(vm)
+            return f"PC ({len(a)}): " + ", ".join(a)[:700] + f" | VM ({len(b)}): " + ", ".join(b)[:500]
+        if action == "delete":
+            for f in (pc, vm):
+                d = ld(f)
+                if name in d:
+                    d.pop(name); f.write_text(json.dumps(d, indent=1)); return f"deleted recipe '{name}'"
+            return "no recipe with that exact name (use list)"
+        if action == "rules":
+            return (lr.read_text().strip() if lr.exists() else "") or "no learned rules yet"
+        if action == "clear_rule":
+            if not lr.exists(): return "no rules"
+            ls = lr.read_text().splitlines(); keep = [l for l in ls if name.lower() not in l.lower()]
+            lr.write_text("\n".join(keep) + ("\n" if keep else "")); return f"removed {len(ls) - len(keep)} rule(s)"
+        return "action must be list, delete, rules or clear_rule"
+
+    @mcp.tool()
     def vm_task(goal: str, save: bool = False, fresh: bool = False) -> str:
         """Do a whole job on the Jarvis VM (bash, sudo) using FREE models only (Groq/Gemini, no Claude usage):
         fix or edit Jarvis code in /opt/jarvis-mcp, check services, read logs, install things.

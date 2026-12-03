@@ -592,6 +592,44 @@ def _recipe_put(key: str, steps: list) -> None:
     PC_RECIPES.write_text(json.dumps(d, indent=1))
 
 
+LEARNED = Path("/home/jarvis/work/data/learned_rules.md")
+
+
+def _recipe_drop(key: str) -> None:
+    try:
+        d = json.loads(PC_RECIPES.read_text())
+        if d.pop(key, None) is not None:
+            PC_RECIPES.write_text(json.dumps(d, indent=1))
+    except Exception:
+        pass
+
+
+def _learned() -> str:
+    try:
+        t = LEARNED.read_text().strip()
+        return "\n\nLessons from past failed jobs (follow them):\n" + t if t else ""
+    except Exception:
+        return ""
+
+
+def _learn(goal: str, summary: str) -> None:
+    """After a failed job, a free model writes one short general lesson (max 30 kept, no duplicates)."""
+    try:
+        d = _call(["groq", "gemini", "gemini2", "openrouter"], [{"role": "user", "content":
+            "A Windows PC automation job failed.\nGoal: " + goal[:300] + "\nResult: " + summary[:300] +
+            '\nReply only JSON {"rule": "<one short general tip that would avoid this next time, or empty if none>"}'}],
+            time.time() + 60, _new_job(), "learn")
+        r = str(d.get("rule", "")).strip().replace("\n", " ")[:200]
+        if not r:
+            return
+        old = LEARNED.read_text().splitlines() if LEARNED.exists() else []
+        if any(r.lower()[:60] in o.lower() for o in old):
+            return
+        LEARNED.write_text("\n".join((old + ["- " + r])[-30:]) + "\n")
+    except Exception:
+        pass
+
+
 def register(mcp, pc, kill: Path):
     """pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershell path, kill switch included)."""
 
@@ -739,7 +777,7 @@ def register(mcp, pc, kill: Path):
                       f"{'opened in Chrome' if opened else 'could not open it'}, {_tok(job) / 1000:.1f}k tokens")
 
     def action(goal: str, spec: str, recipes: str, t0: float, tid: str, job: dict) -> tuple[bool, str]:
-        messages = [{"role": "system", "content": SYSTEM},
+        messages = [{"role": "system", "content": SYSTEM + _learned()},
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
         steps_run = 0
         key, done_steps = _rkey(goal), []
@@ -758,7 +796,8 @@ def register(mcp, pc, kill: Path):
             if _replay(cached):
                 _log(f"[{tid}] recipe replayed ({len(cached)} steps, 0 tokens)")
                 return True, f"recipe replayed ({len(cached)} steps, 0 tokens)"
-            _log(f"[{tid}] recipe replay failed, using AI")
+            _log(f"[{tid}] recipe replay failed, dropped it, using AI")
+            _recipe_drop(key)
         while True:
             left = ACTION_SECONDS - (time.time() - t0)
             if left <= 5:
@@ -841,6 +880,9 @@ def register(mcp, pc, kill: Path):
             secs = round(time.time() - t0)
             _log(f"[{jid}] END {mode} {line} ({secs}s, tokens {job['tokens']})")
             _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
+            if not ok and mode == "action" and "kill switch" not in summary and "stopped" not in summary:
+                import threading
+                threading.Thread(target=_learn, args=(goal, summary), daemon=True).start()
             return line
 
         if kill.exists() or CANCEL.is_set():
