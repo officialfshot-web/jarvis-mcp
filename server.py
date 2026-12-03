@@ -163,8 +163,13 @@ def write_file(path: str, content: str, append: bool = False) -> str:
     """Write (or append to) a text file, creating parent folders. Relative paths are inside ~/work."""
     f = _path(path)
     f.parent.mkdir(parents=True, exist_ok=True)
-    with f.open("a" if append else "w") as fh:
-        fh.write(content)
+    try:
+        with f.open("a" if append else "w") as fh:
+            fh.write(content)
+    except PermissionError:  # root-owned (e.g. /opt/jarvis-mcp): write through sudo
+        subprocess.run(["sudo", "mkdir", "-p", str(f.parent)], check=True)
+        subprocess.run(["sudo", "tee"] + (["-a"] if append else []) + [str(f)], input=content, text=True,
+                       stdout=subprocess.DEVNULL, check=True)
     return f"wrote {len(content)} chars to {f}"
 
 
@@ -401,6 +406,8 @@ ALLOWED_NETS = [
 
 import free_task  # noqa: E402  (free-model PC jobs; zero Claude usage)
 free_task.register(mcp, _pc, KILL)
+import vm_task  # noqa: E402  (free-model VM jobs; zero Claude usage)
+vm_task.register(mcp)
 
 PLUGINS = Path("/opt/jarvis-mcp/plugins")
 

@@ -96,9 +96,9 @@ GROQ_PREFS = [m.strip() for m in os.environ.get(
 _GROQ_LIVE: list = []  # resolved [primary, second]; cleared on a 404 so the next call re-resolves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
 GEMINI2_MODEL = os.environ.get("FREE_TASK_GEMINI2_MODEL", "gemini-flash-lite-latest")  # own daily quota on the free tier
-MAX_OUT = {"groq": 65536, "qwen": 40960, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens
+MAX_OUT = {"ollama": 4096, "groq": 65536, "qwen": 40960, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
-DAILY_TOKENS = {"groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
+DAILY_TOKENS = {"ollama": 10**12, "groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
 NEAR_LIMIT = 0.9  # skip a provider once it has used this share of its daily tokens
 UI_EXT = (".html", ".htm", ".css", ".svg", ".jsx", ".tsx", ".vue")
 UI_WORDS = re.compile(r"\b(page|site|website|dashboard|hud|ui|app|landing|html|css|design|game|portfolio|"
@@ -339,7 +339,22 @@ def _gemini2(messages: list, timeout: int, json_mode: bool = True, max_tokens: i
     return _gemini(messages, timeout, json_mode, max_tokens, temperature, GEMINI2_MODEL)
 
 
-PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2}
+OLLAMA_MODEL = os.environ.get("FREE_TASK_OLLAMA_MODEL", "qwen2.5:1.5b")
+
+
+def _ollama(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 4096,
+            temperature: float = 0.2, model: str = None):
+    """Local last-resort model on the VM: never rate-limited, slower."""
+    body = {"model": model or OLLAMA_MODEL, "messages": messages, "stream": False,
+            "options": {"temperature": temperature, "num_predict": min(max_tokens, 4096)}}
+    if json_mode:
+        body["format"] = "json"
+    r = _post("http://127.0.0.1:11434/api/chat", body, {}, timeout)
+    return (r.get("message", {}).get("content", ""), r.get("done_reason") == "length",
+            int(r.get("prompt_eval_count", 0)) + int(r.get("eval_count", 0)))
+
+
+PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2, "ollama": _ollama}
 
 
 def _locate(jpeg_b64: str, what: str) -> str:
@@ -529,6 +544,39 @@ def _save_job(jid: str, goal: str, spec: str, job: dict, result: dict) -> Path:
     return d
 
 
+PC_RECIPES = Path("/home/jarvis/work/data/pc_recipes.json")
+
+
+_FILLER = {"please", "jarvis", "can", "you", "could", "for", "me", "hey", "the", "a", "now", "up"}
+
+
+def _rkey(goal: str) -> str:
+    words = re.sub(r"[^a-z0-9 ]", "", goal.lower()).split()
+    return " ".join(w for w in words if w not in _FILLER)
+
+
+def _recipe_get(key: str):
+    try:
+        d = json.loads(PC_RECIPES.read_text())
+        if key in d:
+            return d[key]
+        import difflib
+        m = difflib.get_close_matches(key, list(d), n=1, cutoff=0.9)
+        return d[m[0]] if m else None
+    except Exception:
+        return None
+
+
+def _recipe_put(key: str, steps: list) -> None:
+    try:
+        d = json.loads(PC_RECIPES.read_text())
+    except Exception:
+        d = {}
+    d[key] = steps
+    PC_RECIPES.parent.mkdir(parents=True, exist_ok=True)
+    PC_RECIPES.write_text(json.dumps(d, indent=1))
+
+
 def register(mcp, pc, kill: Path):
     """pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershell path, kill switch included)."""
 
@@ -633,7 +681,7 @@ def register(mcp, pc, kill: Path):
         rules = ("design", "code") if ui else ("code",)
         info = job["info"]
         info["style_ref"] = str(plan.get("style_ref", ""))[:120]
-        data = _call(["groq", "qwen", "gemini", "gemini2"], [
+        data = _call(["groq", "qwen", "gemini", "gemini2", "ollama"], [
             {"role": "system", "content": _rules(BUILD_SYS, *rules)},
             {"role": "user", "content": f"Goal: {goal}\n\nSpec:\n{spec}\n\nFiles to create (exact paths):\n"
                                         + "\n".join(want) + f"\nOpen when done: {plan.get('open') or want[0]}"}],
@@ -644,7 +692,7 @@ def register(mcp, pc, kill: Path):
         if not files:
             return False, f"{job['providers']['build']} returned no usable files"
         info["summary"], info["review"], short = str(data.get("summary", ""))[:200], "skipped", "skipped"
-        order = ["gemini", "groq", "qwen", "gemini2"]
+        order = ["gemini", "groq", "qwen", "gemini2", "ollama"]
         if deadline - time.time() < 150 or all(_near_limit(n) for n in order):
             info["review"] = "skipped (no time or token budget left)"
         else:
@@ -679,6 +727,23 @@ def register(mcp, pc, kill: Path):
         messages = [{"role": "system", "content": SYSTEM},
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
         steps_run = 0
+        key, done_steps = _rkey(goal), []
+
+        def _replay(saved: list) -> bool:
+            for st in saved:
+                if kill.exists() or CANCEL.is_set():
+                    return False
+                ok_r, _ = ps_heal(st.get("command", ""), 60) if st.get("type") == "ps" else ui(st)
+                if not ok_r:
+                    return False
+            return True
+
+        cached = None if "fresh" in goal.lower() else _recipe_get(key)
+        if cached:
+            if _replay(cached):
+                _log(f"[{tid}] recipe replayed ({len(cached)} steps, 0 tokens)")
+                return True, f"recipe replayed ({len(cached)} steps, 0 tokens)"
+            _log(f"[{tid}] recipe replay failed, using AI")
         while True:
             left = ACTION_SECONDS - (time.time() - t0)
             if left <= 5:
@@ -698,7 +763,10 @@ def register(mcp, pc, kill: Path):
                     continue
                 kind = step.get("type")
                 if kind == "done":
-                    return bool(step.get("ok", True)), str(step.get("summary", "done")).strip()
+                    ok_d = bool(step.get("ok", True))
+                    if ok_d and done_steps and not any(d.get("type") == "locate" for d in done_steps):
+                        _recipe_put(key, done_steps)
+                    return ok_d, str(step.get("summary", "done")).strip()
                 if steps_run >= MAX_STEPS:
                     return False, f"hit the {MAX_STEPS}-step limit"
                 left = ACTION_SECONDS - (time.time() - t0)
@@ -713,6 +781,8 @@ def register(mcp, pc, kill: Path):
                     _log(f"[{tid}] #{steps_run} {kind} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: "
                          f"{json.dumps(step)[:200]} -> {_trim(out, 200)!r}")
                     results.append(f"step {steps_run} ({kind}) {'ok' if ok else 'FAILED'}: {_trim(out, 300)}")
+                    if ok:
+                        done_steps.append(step)
                     if not ok or kind == "locate":
                         break  # after locate, replan so clicks use the coordinates it found
                     continue
@@ -737,6 +807,8 @@ def register(mcp, pc, kill: Path):
                 ok, out = ps_heal(cmd, int(min(60, left - 5)))
                 _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: {cmd[:300]!r} -> {_trim(out, 300)!r}")
                 results.append(f"step {steps_run} ({label}) {'ok' if ok else 'FAILED'}:\n{_trim(out)}")
+                if ok:
+                    done_steps.append({"type": "ps", "command": cmd})
                 if not ok:
                     break  # let the model react to the failure
             messages.append({"role": "user", "content":
@@ -768,7 +840,7 @@ def register(mcp, pc, kill: Path):
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         try:
             t1 = time.time()
-            plan = _call(["groq", "gemini", "gemini2"], [
+            plan = _call(["groq", "gemini", "gemini2", "ollama"], [
                 {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
                                                      *(("design",) if UI_WORDS.search(goal) else ()))},
                 {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)

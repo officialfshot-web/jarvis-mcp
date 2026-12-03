@@ -151,7 +151,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L27-35
 - register L38-53
 
-## server.py (467 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (474 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L56-58
 - _clip L61-62
 - _log_err L70-78: Append the full error to the log; return the log path for the short me
@@ -161,27 +161,27 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _safe_tool L123-127
 - run_command L134-149: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
 - read_file L153-158: Read a text file (relative paths are inside ~/work). Reads max_lines f
-- write_file L162-168: Write (or append to) a text file, creating parent folders. Relative pa
-- list_dir L172-175: List a directory (default ~/work). Folders end with '/'.
-- _pc L185-203
-- _pc_ok L209-210
-- pc_screenshot L214-222: Take a screenshot of the user's Windows PC (primary screen). Screensho
-- pc_click L226-228: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
-- pc_type L232-234: Type text on the user's PC into whatever has focus (click the field fi
-- pc_key L238-240: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
-- pc_scroll L244-246: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
-- pc_run_powershell L250-258: Run a PowerShell command on the user's Windows PC as the logged-in use
-- _mission L267-271
-- _feed_tail L274-283
-- lab_status L287-341: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L345-349: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L353-356: List apps published at *.example.com.
-- unpublish_app L360-363: Take a published app offline (the app keeps running on the VM).
-- stop_everything L367-377: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L380-388
-- _load_plugins L408-423: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L440-445
-- guarded L448-463: Reject requests from outside Anthropic's ranges, or without the right 
+- write_file L162-173: Write (or append to) a text file, creating parent folders. Relative pa
+- list_dir L177-180: List a directory (default ~/work). Folders end with '/'.
+- _pc L190-208
+- _pc_ok L214-215
+- pc_screenshot L219-227: Take a screenshot of the user's Windows PC (primary screen). Screensho
+- pc_click L231-233: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
+- pc_type L237-239: Type text on the user's PC into whatever has focus (click the field fi
+- pc_key L243-245: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
+- pc_scroll L249-251: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
+- pc_run_powershell L255-263: Run a PowerShell command on the user's Windows PC as the logged-in use
+- _mission L272-276
+- _feed_tail L279-288
+- lab_status L292-346: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L350-354: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L358-361: List apps published at *.example.com.
+- unpublish_app L365-368: Take a published app offline (the app keeps running on the VM).
+- stop_everything L372-382: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L385-393
+- _load_plugins L415-430: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L447-452
+- guarded L455-470: Reject requests from outside Anthropic's ranges, or without the right 
 
 ## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
@@ -232,3 +232,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## tools/wait_for_text.py (13 lines) - 
 - wait_for_text L2-13: Wait until TEXT appears on the PC screen (local OCR, checked every ~2 
+
+## vm_task.py (80 lines) - vm_task: free models (Groq/Gemini) do whole jobs on the Jarvis VM with bash - zero Claude usage.
+- _key L18-19
+- _load L22-26
+- _run L29-34
+- register L37-80
