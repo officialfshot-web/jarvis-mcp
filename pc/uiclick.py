@@ -54,6 +54,19 @@ def find(root, name, want_edit=False):
     return None
 
 root = window()
+if ACT == "text":  # all visible text in the window's page/app, in reading order
+    out, t0 = [], time.time()
+    for c, _ in auto.WalkControl(root, maxDepth=80):
+        if time.time() - t0 > 8:
+            break
+        try:
+            n = (c.Name or "").strip()
+            if n and c.ControlTypeName in ("TextControl", "ProgressBarControl", "HeaderControl") and n not in out[-3:]:
+                out.append(n + (f" [{c.GetRangeValuePattern().Value:.0f}%]" if c.ControlTypeName == "ProgressBarControl" else ""))
+        except Exception:
+            pass
+    print("ok " + " | ".join(out)[:4000])
+    sys.exit()
 if ACT == "list":
     seen = []
     for c in controls(root):
