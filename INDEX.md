@@ -221,6 +221,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/read_screen_text.py (15 lines) - 
 - read_screen_text L2-15: Read text visible in a PC window (default: the window in front) with l
 
+## tools/reverse_engineer.py (34 lines) - 
+- reverse_engineer L2-34: Reverse-engineer TARGET (file path, URL, app, binary, API...) to answe
+
 ## tools/run_steps.py (76 lines) - 
 - run_steps L2-76: Do a whole PC flow in ONE call: no screenshots, no AI. steps = one per
 
