@@ -24,6 +24,7 @@ ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
 AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running and lands in last_result()
 RAW_SECONDS = 30
 BUSY = threading.Lock()  # one AI job at a time (a repeated call used to start a second copy)
+CANCEL = threading.Event()  # set by cancel_task(): the running AI job stops at its next step
 PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used to eat 150s here)
 YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding the argument or 0)
     (r"^(?:play|search(?: for)?|put on|find)\s+(.+?)\s+on (?:youtube|yt)$", "search", 1),
@@ -682,8 +683,8 @@ def register(mcp, pc, kill: Path):
             left = ACTION_SECONDS - (time.time() - t0)
             if left <= 5:
                 return False, f"timed out after {steps_run} steps"
-            if kill.exists():
-                return False, f"stopped by kill switch after {steps_run} steps"
+            if kill.exists() or CANCEL.is_set():
+                return False, f"stopped (cancel_task or kill switch) after {steps_run} steps"
             t1 = time.time()
             try:
                 plan = _ask(messages, job, timeout=int(min(PLAN_CALL, left)))
@@ -703,8 +704,8 @@ def register(mcp, pc, kill: Path):
                 left = ACTION_SECONDS - (time.time() - t0)
                 if left <= 5:
                     return False, f"timed out after {steps_run} steps"
-                if kill.exists():
-                    return False, f"stopped by kill switch after {steps_run} steps"
+                if kill.exists() or CANCEL.is_set():
+                    return False, f"stopped (cancel_task or kill switch) after {steps_run} steps"
                 if kind in ("url", "click", "type", "key", "wait", "locate", "focus"):
                     steps_run += 1
                     t1 = time.time()
@@ -755,7 +756,7 @@ def register(mcp, pc, kill: Path):
             _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
             return line
 
-        if kill.exists():
+        if kill.exists() or CANCEL.is_set():
             return finish(False, "kill switch is engaged (resume it in the HUD)")
         t1 = time.time()
         ok, env = run_ps(f"$env:USERPROFILE; [Environment]::GetFolderPath('Desktop'); "
@@ -816,13 +817,15 @@ def register(mcp, pc, kill: Path):
             _log(f"[yt] {time.time() - t0:.1f}s {goal[:80]!r} -> {yt} -> {line!r}")
             return f"{line} (yt {yt[0]}, no AI, {time.time() - t0:.1f}s)"
         if not BUSY.acquire(blocking=False):
-            return "busy: another AI job is running; check last_result() shortly"
+            return "busy: another AI job is running; call cancel_task() to stop just that job, or check last_result() shortly"
         box: list = []
 
         def go():
+            CANCEL.clear()
             try:
                 box.append(_run(goal))
             finally:
+                CANCEL.clear()
                 BUSY.release()
         th = threading.Thread(target=go, daemon=True)
         th.start()
@@ -857,6 +860,20 @@ def register(mcp, pc, kill: Path):
         """PC job on the Lenovo. raw=True or a plain PowerShell command: runs it directly (<30s, no AI).
         Otherwise free models (Groq, Gemini fallback) plan and act, incl. real clicks/typing/keys. Max 120s. One line."""
         return dispatch(goal, raw)
+
+    @mcp.tool()
+    def cancel_task() -> str:
+        """Stop ONLY the AI PC job running now (do_task / free_task), without the kill switch.
+        Use when the user says stop / cancel that task. It stops at its next step; new jobs can start right after."""
+        if not BUSY.locked():
+            return "No AI job is running."
+        CANCEL.set()
+        _log("[cancel] cancel_task requested")
+        for _ in range(60):
+            if not BUSY.locked():
+                return "Cancelled: the running job stopped. You can start a new one now."
+            time.sleep(0.5)
+        return "Cancel requested; the job is finishing its current model call and will stop at the next step."
 
     @mcp.tool()
     def last_result() -> str:
