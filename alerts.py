@@ -111,7 +111,23 @@ def dur(s: float) -> str:
     return f"{s // 60}m {s % 60:02d}s" if s < 3600 else f"{s // 3600}h {s % 3600 // 60}m"
 
 
+def inbox_push():
+    """Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, stuck vm_task jobs) to the phone."""
+    from pathlib import Path
+    ib, mark = Path("/home/jarvis/work/data/jarvis_inbox.md"), Path("/var/lib/jarvis/inbox.offset")
+    try:
+        data = ib.read_text() if ib.exists() else ""
+        off = int(mark.read_text()) if mark.exists() else len(data)
+        new = data[off:].strip() if off <= len(data) else data.strip()
+        if new:
+            push("Jarvis needs a look", new[-900:], "high", "warning")
+        mark.write_text(str(len(data)))
+    except Exception:
+        pass
+
+
 def main():
+    inbox_push()
     if "--test" in sys.argv:
         push("Jarvis alerts are on", "You'll hear from me when a mission lands, a tool needs approval, or something goes down.",
              tags="white_check_mark")
