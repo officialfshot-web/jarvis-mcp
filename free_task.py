@@ -902,6 +902,26 @@ def register(mcp, pc, kill: Path):
         pick one for click_text / fill_text. No screenshot, no AI."""
         return uia("list", "", "", window)
 
+    def ocr(action: str, text: str = "", window: str = "", double: bool = False) -> str:
+        b = [base64.b64encode(x.encode()).decode() if x else "-" for x in (text, window)]
+        ok, out = run_ps(f'py "$env:USERPROFILE\\jarvis\\ocrclick.py" {action} {b[0]} {b[1]} {"double" if double else ""} 2>&1', 40)
+        lines = [l for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
+        line = lines[-1] if lines else out.strip()
+        _log(f"[ocr] {action} {text[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
+        return ("" if ok else "failed: ") + line[:1500]
+
+    @mcp.tool()
+    def click_screen_text(text: str, window: str = "", double: bool = False) -> str:
+        """Click visible TEXT anywhere on the PC screen, including inside games and apps that draw their own UI
+        (Roblox etc.), using the built-in Windows OCR locally: no AI, no tokens, nothing sent anywhere.
+        window = part of the window title (default: the window in front). Try click_text first for normal apps/Chrome."""
+        return ocr("click", text, window, double)
+
+    @mcp.tool()
+    def read_screen_text(window: str = "") -> str:
+        """Read all text visible in a PC window (default: the window in front) with local Windows OCR. No AI, no tokens."""
+        return ocr("read", "", window)
+
     @mcp.tool()
     def last_result() -> str:
         """3-line summary of the latest free_task job (goal and mode, result, files, providers and tokens)."""
