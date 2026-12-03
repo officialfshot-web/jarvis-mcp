@@ -60,7 +60,9 @@ try:  # the user's default browser (its profile is the signed-in one), in a new 
   cmd=winreg.QueryValue(winreg.HKEY_CLASSES_ROOT,pid+r'\shell\open\command')
   exe=cmd.split('"')[1] if cmd.startswith('"') else cmd.split()[0]
 except OSError: exe=''
-subprocess.Popen([exe,'--new-window',u]) if exe.lower().endswith(('chrome.exe','msedge.exe','brave.exe')) else webbrowser.open(u,new=1)
+ch=os.path.expandvars(r'%ProgramFiles%\Google\Chrome\Application\chrome.exe')
+if os.path.exists(ch): exe=ch  # always Chrome (never Edge), on the F-shot profile so the profile picker never eats the link
+subprocess.Popen([exe,'--profile-directory=Default','--new-window',u]) if exe.lower().endswith('chrome.exe') else (subprocess.Popen([exe,'--new-window',u]) if exe.lower().endswith(('msedge.exe','brave.exe')) else webbrowser.open(u,new=1))
 n=None
 for _ in range(40):
   time.sleep(0.25);d=[v for h,v in B().items() if h not in a]
@@ -663,7 +665,7 @@ def register(mcp, pc, kill: Path):
         if not target.lower().startswith(("http://", "https://")) and not _safe_path(target, home):
             target = next(iter(files))
         q = target.replace("'", "''")
-        opened, _ = run_ps(f"Start-Process chrome '{q}'", 30)
+        opened, _ = run_ps(f"Start-Process chrome -ArgumentList '--profile-directory=Default','{q}'", 30)
         if not opened:
             opened, _ = run_ps(f"Start-Process '{q}'", 30)
         info.update(files=[{"path": p, "size": s} for p, s in sizes.items()], open=target, opened=opened)
