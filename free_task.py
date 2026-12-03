@@ -63,7 +63,7 @@ try:  # the user's default browser (its profile is the signed-in one), in a new 
 except OSError: exe=''
 ch=os.path.expandvars(r'%ProgramFiles%\Google\Chrome\Application\chrome.exe')
 if os.path.exists(ch): exe=ch  # always Chrome (never Edge), on the F-shot profile so the profile picker never eats the link
-subprocess.Popen([exe,'--profile-directory=Default','--new-window',u]) if exe.lower().endswith('chrome.exe') else (subprocess.Popen([exe,'--new-window',u]) if exe.lower().endswith(('msedge.exe','brave.exe')) else webbrowser.open(u,new=1))
+subprocess.Popen([exe,'--profile-directory=Default','--force-renderer-accessibility',u]) if exe.lower().endswith('chrome.exe') else (subprocess.Popen([exe,u]) if exe.lower().endswith(('msedge.exe','brave.exe')) else webbrowser.open(u,new=2))
 n=None
 for _ in range(40):
   time.sleep(0.25);d=[v for h,v in B().items() if h not in a]
