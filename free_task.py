@@ -875,6 +875,33 @@ def register(mcp, pc, kill: Path):
             time.sleep(0.5)
         return "Cancel requested; the job is finishing its current model call and will stop at the next step."
 
+    def uia(action: str, name: str = "", text: str = "", window: str = "") -> str:
+        b = [base64.b64encode(x.encode()).decode() if x else "-" for x in (name, text, window)]
+        ok, out = run_ps(f'py "$env:USERPROFILE\\jarvis\\uiclick.py" {action} {b[0]} {b[1]} {b[2]} 2>&1', 40)
+        lines = [l for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
+        line = lines[-1] if lines else out.strip()
+        _log(f"[uia] {action} {name[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
+        return ("" if ok else "failed: ") + line[:600]
+
+    @mcp.tool()
+    def click_text(name: str, window: str = "") -> str:
+        """Click a button, link, tab or menu item on the user's PC by its visible name, using Windows UI
+        Automation: NO screenshot, NO AI, about 1-3 s. Works in Chrome pages and normal apps.
+        window = part of the window title (default: the window in front). Prefer this over screenshots/do_task."""
+        return uia("click", name, "", window)
+
+    @mcp.tool()
+    def fill_text(field: str, text: str, window: str = "") -> str:
+        """Type text into a field on the PC found by its visible name/label (e.g. 'Username', 'Search'),
+        via UI Automation + clipboard paste. No screenshot, no AI."""
+        return uia("fill", field, text, window)
+
+    @mcp.tool()
+    def list_clickables(window: str = "") -> str:
+        """List the named buttons, links and fields in a PC window (default: the window in front) so you can
+        pick one for click_text / fill_text. No screenshot, no AI."""
+        return uia("list", "", "", window)
+
     @mcp.tool()
     def last_result() -> str:
         """3-line summary of the latest free_task job (goal and mode, result, files, providers and tokens)."""
