@@ -55,7 +55,7 @@ def register(mcp):
         msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": "Goal: " + goal}]
         try:
             while len(ran) < MAX_STEPS and time.time() - t0 < SECONDS - 15:
-                data = ft._call(["groq", "gemini", "gemini2", "qwen", "ollama"], msgs, t0 + SECONDS, job, "vm")
+                data = ft._call(["groq", "gemini", "gemini2", "qwen", "openrouter", "ollama"], msgs, t0 + SECONDS, job, "vm")
                 if data.get("done"):
                     ok, summary = bool(data.get("ok", True)), str(data.get("summary", "done"))[:200]
                     break

@@ -96,9 +96,9 @@ GROQ_PREFS = [m.strip() for m in os.environ.get(
 _GROQ_LIVE: list = []  # resolved [primary, second]; cleared on a 404 so the next call re-resolves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
 GEMINI2_MODEL = os.environ.get("FREE_TASK_GEMINI2_MODEL", "gemini-flash-lite-latest")  # own daily quota on the free tier
-MAX_OUT = {"ollama": 4096, "groq": 65536, "qwen": 40960, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens
+MAX_OUT = {"openrouter": 16384, "ollama": 4096, "groq": 65536, "qwen": 40960, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
-DAILY_TOKENS = {"ollama": 10**12, "groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
+DAILY_TOKENS = {"openrouter": 1_000_000, "ollama": 10**12, "groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
 NEAR_LIMIT = 0.9  # skip a provider once it has used this share of its daily tokens
 UI_EXT = (".html", ".htm", ".css", ".svg", ".jsx", ".tsx", ".vue")
 UI_WORDS = re.compile(r"\b(page|site|website|dashboard|hud|ui|app|landing|html|css|design|game|portfolio|"
@@ -354,7 +354,22 @@ def _ollama(messages: list, timeout: int, json_mode: bool = True, max_tokens: in
             int(r.get("prompt_eval_count", 0)) + int(r.get("eval_count", 0)))
 
 
-PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2, "ollama": _ollama}
+def _openrouter(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 8192,
+                temperature: float = 0.2, model: str = None):
+    """OpenRouter free model (OpenAI-compatible)."""
+    key = os.environ.get("OPENROUTER_API_KEY", "")
+    if not key:
+        raise RuntimeError("OPENROUTER_API_KEY not set")
+    body = {"model": model or os.environ.get("OPENROUTER_MODEL", ""), "messages": messages,
+            "temperature": temperature, "max_tokens": min(max_tokens, 16384)}
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    r = _post("https://openrouter.ai/api/v1/chat/completions", body, {"Authorization": f"Bearer {key}"}, timeout)
+    c = r["choices"][0]
+    return c["message"].get("content") or "", c.get("finish_reason") == "length", int(r.get("usage", {}).get("total_tokens", 0))
+
+
+PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2, "openrouter": _openrouter, "ollama": _ollama}
 
 
 def _locate(jpeg_b64: str, what: str) -> str:
@@ -681,7 +696,7 @@ def register(mcp, pc, kill: Path):
         rules = ("design", "code") if ui else ("code",)
         info = job["info"]
         info["style_ref"] = str(plan.get("style_ref", ""))[:120]
-        data = _call(["groq", "qwen", "gemini", "gemini2", "ollama"], [
+        data = _call(["groq", "qwen", "gemini", "gemini2", "openrouter", "ollama"], [
             {"role": "system", "content": _rules(BUILD_SYS, *rules)},
             {"role": "user", "content": f"Goal: {goal}\n\nSpec:\n{spec}\n\nFiles to create (exact paths):\n"
                                         + "\n".join(want) + f"\nOpen when done: {plan.get('open') or want[0]}"}],
@@ -692,7 +707,7 @@ def register(mcp, pc, kill: Path):
         if not files:
             return False, f"{job['providers']['build']} returned no usable files"
         info["summary"], info["review"], short = str(data.get("summary", ""))[:200], "skipped", "skipped"
-        order = ["gemini", "groq", "qwen", "gemini2", "ollama"]
+        order = ["gemini", "groq", "qwen", "gemini2", "openrouter", "ollama"]
         if deadline - time.time() < 150 or all(_near_limit(n) for n in order):
             info["review"] = "skipped (no time or token budget left)"
         else:
@@ -840,7 +855,7 @@ def register(mcp, pc, kill: Path):
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         try:
             t1 = time.time()
-            plan = _call(["groq", "gemini", "gemini2", "ollama"], [
+            plan = _call(["groq", "gemini", "gemini2", "openrouter", "ollama"], [
                 {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
                                                      *(("design",) if UI_WORDS.search(goal) else ()))},
                 {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)
