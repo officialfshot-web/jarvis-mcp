@@ -17,6 +17,7 @@ PORT = 9333
 PROFILE = os.path.join(os.environ["USERPROFILE"], "jarvis", "yt-profile")
 HOME = "https://www.youtube.com/"
 MUSIC = "https://music.youtube.com/"
+NOTIFY = os.path.join(os.environ["USERPROFILE"], "jarvis-worker", "recipes", "notify.ps1")
 FAV = os.path.join(os.environ["USERPROFILE"], "jarvis", "yt-favorites.json")  # cached Recap playlist id
 CHROME = os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe")
 # uBOL is installed once from the Web Store into PROFILE: branded Chrome 137+ ignores --load-extension
@@ -35,10 +36,51 @@ def ubol_on() -> bool:
 def out(msg: str, code: int = 0):
     # the PC agent decodes output with the console code page: ASCII survives (e accent -> e, emoji dropped)
     print(unicodedata.normalize("NFKD", msg).encode("ascii", "ignore").decode()[:200], flush=True)
+    if code and sys.argv[1:2] == ["play_fav"]:  # detached run: nobody reads stdout, so tell the phone
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", NOTIFY,
+                            "Jarvis music failed: " + msg[:150]], timeout=10, capture_output=True)
+        except Exception:
+            pass
     os._exit(code)  # skip Playwright teardown: the browser must stay open
 
 
-threading.Timer(60 if sys.argv[1:2] == ["refresh_favorites"] else 14, lambda: out("error: timed out after 14s", 1)).start()
+def spawn(*args: str) -> None:
+    """Run this script again, detached and windowless, so it outlives the PC agent's command."""
+    flags = 0x00000008 | 0x00000200 | 0x08000000
+    cmd = [sys.executable, os.path.abspath(__file__), *args]
+    # a detached child has no console: give it real stdio (else print/reconfigure fail and it hangs)
+    log = open(os.path.join(os.environ["USERPROFILE"], "jarvis", "yt-bg.log"), "a", encoding="utf-8")
+    io = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    try:
+        subprocess.Popen(cmd, creationflags=flags | 0x01000000, **io)  # + BREAKAWAY_FROM_JOB when allowed
+    except OSError:
+        subprocess.Popen(cmd, creationflags=flags, **io)
+
+
+def quick_favorite():
+    """Voice-speed 'favorites': pick from the cached Recap and answer at once; a detached play_fav run loads the
+    page (5-9s). None when nothing is cached yet (then the slow path plays and builds the cache)."""
+    try:
+        with open(FAV, encoding="utf-8") as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        return None
+    songs = c.get("songs") or [[v, ""] for v in c.get("ids", [])]
+    if not songs:
+        return None
+    if time.time() - c.get("t", 0) > 7 * 86400 or not c.get("songs"):
+        spawn("refresh_favorites")
+    v, name = random.choice(songs)
+    spawn("play_fav", f"{MUSIC}watch?v={v}&list={c.get('id', 'LM')}")
+    return f"starting: {name or 'a song'} from {c.get('name', 'your favorites')} (music follows in a few seconds)"
+
+
+if sys.argv[1:2] == ["favorites"]:
+    _msg = quick_favorite()
+    if _msg:
+        out(_msg)
+threading.Timer({"refresh_favorites": 60, "play_fav": 25}.get(sys.argv[1] if len(sys.argv) > 1 else "", 14), lambda: out("error: timed out", 1)).start()
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -144,14 +186,19 @@ def refresh_favorites(browser) -> str:
         pid, name = (best[1], best[0] + " Recap") if best else ("LM", "Liked Music")
         page.goto(MUSIC + "playlist?list=" + pid, wait_until="domcontentloaded", timeout=12000)
         page.wait_for_selector("ytmusic-responsive-list-item-renderer a[href*='watch?v=']", timeout=20000, state="attached")
-        ids = page.evaluate("""() => [...new Set([...document.querySelectorAll('a[href*="watch?v="]')]
-            .map(a => new URL(a.href).searchParams.get('v')).filter(Boolean))]""")
+        songs = page.evaluate("""() => { const seen = new Set();
+            return [...document.querySelectorAll('ytmusic-responsive-list-item-renderer')].map(r => {
+                const a = r.querySelector('a[href*="watch?v="]'); if (!a) return null;
+                const f = (r.innerText || '').split('\\n').map(x => x.trim()).filter(x => x && x !== '&');
+                return [new URL(a.href).searchParams.get('v'), f[0] + (f[1] ? ' - ' + f[1] : '')];
+            }).filter(x => x && x[0] && !seen.has(x[0]) && seen.add(x[0])); }""")
+        ids = [x[0] for x in songs]
     finally:
         page.close()
     if not ids:
         return f"error: {name} has no songs"
     with open(FAV, "w", encoding="utf-8") as f:
-        json.dump({"id": pid, "name": name, "ids": ids, "t": time.time()}, f)
+        json.dump({"id": pid, "name": name, "ids": ids, "songs": songs, "t": time.time()}, f)
     return f"ok: {name}, {len(ids)} songs cached"
 
 
@@ -164,8 +211,7 @@ def favorites(page) -> str:
     except (OSError, ValueError):
         c = {}
     if not c.get("ids") or time.time() - c.get("t", 0) > 7 * 86400:
-        flags = 0x00000008 | 0x00000200 | 0x08000000  # detached, own group, no window
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "refresh_favorites"], creationflags=flags)
+        spawn("refresh_favorites")
     pid = c.get("id", "LM")
     if not c.get("ids"):  # first run: start the playlist from the top while the list is cached
         return play(page, f"{MUSIC}watch?list={pid}")
@@ -211,7 +257,7 @@ def main():
         if cmd == "refresh_favorites":
             ensure_browser()
             out(refresh_favorites(p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}", timeout=8000)))
-        if cmd not in ("play_url", "play_home", "favorites", "search", "pause", "resume", "toggle", "next", "volume", "status"):
+        if cmd not in ("play_url", "play_fav", "play_home", "favorites", "search", "pause", "resume", "toggle", "next", "volume", "status"):
             out(f"error: unknown command {cmd!r}", 1)  # before launching Chrome for nothing
         ensure_browser()
         page = yt_page(p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}", timeout=5000))
@@ -225,6 +271,8 @@ def main():
             if not href:
                 out("error: home feed is empty (this profile has no sign-in/history); use search", 1)
             out(play(page, href))
+        if cmd == "play_fav":
+            out(play(page, arg))
         if cmd == "favorites":
             out(favorites(page))
         if cmd == "search":
