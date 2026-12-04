@@ -13,40 +13,49 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L114-126: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L129-225
 
-## free_task.py (981 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
-- yt_intent L42-49: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L184-190
-- _stats L193-197
-- _count L200-213: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L216-218
-- _jobs_today L221-228
-- stats_line L231-239: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _blocked L242-248
-- _post L251-255
-- _rules L261-268: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L271-291: Returns (text, cut_off, tokens_used).
-- _qwen L294-301
-- _groq_models L304-314: Configured Groq models that Groq currently serves, in preference order
-- _gemini L317-334: Returns (text, cut_off, tokens_used).
-- _gemini2 L337-339
-- _ollama L345-354: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L357-369: OpenRouter free model (OpenAI-compatible).
-- _locate L375-401: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L404-417: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L420-431: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L434-435
-- _call L438-481: Long JSON reply from the first provider that works, rotating on errors
-- _ask L484-509: Action mode: next steps from the first provider that works. Returns a 
-- _clean L512-514
-- _trim L517-519
-- _safe_path L522-527: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L530-538: {path: content} from a model reply, keeping only safe paths.
-- _tok L541-542
-- _save_job L545-559: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L568-570
-- _recipe_get L573-582
-- _recipe_put L585-592
-- register L595-952: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+## autonomy.py (65 lines) - Autonomy (PC only, never the server): phone commands via ntfy and scheduled jobs, both run through f
+- push L12-19
+- run L22-30
+- loop L33-61
+- start L64-65
+
+## free_task.py (1084 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+- yt_intent L47-54: (command, arg) when the goal is a plain YouTube request, else None.
+- _log L195-201
+- _stats L204-208
+- _count L211-224: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L227-229
+- _jobs_today L232-239
+- stats_line L242-250: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _blocked L253-259
+- _post L262-266
+- _rules L272-279: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L282-302: Returns (text, cut_off, tokens_used).
+- _qwen L305-312
+- _groq_models L315-325: Configured Groq models that Groq currently serves, in preference order
+- _gemini L328-345: Returns (text, cut_off, tokens_used).
+- _gemini2 L348-350
+- _ollama L356-365: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L368-380: OpenRouter free model (OpenAI-compatible).
+- _locate L386-412: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L415-428: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L431-442: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L445-446
+- _call L449-492: Long JSON reply from the first provider that works, rotating on errors
+- _ask L495-520: Action mode: next steps from the first provider that works. Returns a 
+- _clean L523-525
+- _trim L528-530
+- _safe_path L533-538: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L541-549: {path: content} from a model reply, keeping only safe paths.
+- _tok L552-553
+- _save_job L556-570: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L579-581
+- _recipe_get L584-593
+- _recipe_put L596-603
+- _recipe_drop L609-615
+- _learned L618-623
+- _learn L626-641: After a failed job, a free model writes one short general lesson (max 
+- register L644-1055: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
@@ -157,9 +166,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L27-35
 - register L38-53
 
-## selftest.py (18 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
+## selftest.py (20 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (474 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (476 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L56-58
 - _clip L61-62
 - _log_err L70-78: Append the full error to the log; return the log path for the short me
@@ -187,9 +196,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - unpublish_app L365-368: Take a published app offline (the app keeps running on the VM).
 - stop_everything L372-382: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
 - _stop_mission L385-393
-- _load_plugins L415-430: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L447-452
-- guarded L455-470: Reject requests from outside Anthropic's ranges, or without the right 
+- _load_plugins L417-432: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L449-454
+- guarded L457-472: Reject requests from outside Anthropic's ranges, or without the right 
 
 ## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
@@ -241,8 +250,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/wait_for_text.py (13 lines) - 
 - wait_for_text L2-13: Wait until TEXT appears on the PC screen (local OCR, checked every ~2 
 
-## vm_task.py (84 lines) - vm_task: free models (Groq/Gemini) do whole jobs on the Jarvis VM with bash - zero Claude usage.
+## vm_task.py (110 lines) - vm_task: free models (Groq/Gemini) do whole jobs on the Jarvis VM with bash - zero Claude usage.
 - _key L19-20
 - _load L23-27
 - _run L30-35
-- register L38-84
+- register L38-110

@@ -24,6 +24,11 @@ ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
 AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running and lands in last_result()
 RAW_SECONDS = 30
 BUSY = threading.Lock()  # one AI job at a time (a repeated call used to start a second copy)
+SEEN: dict = {}  # last locate: x, y, window title, pixel fingerprint of that spot; consumed by the next click
+FP_TOL = 22  # mean grey-level difference (0-255) of the spot allowed between locate and click
+FP = ("\ndef fp(x,y):\n im=g.screenshot(region=(max(0,x-40),max(0,y-20),80,40)).convert('L').resize((16,8))\n"
+      " return list(im.tobytes())\n"
+      "def diff(a,b):\n return sum(abs(p-q) for p,q in zip(a,b))/max(1,len(a))\n")
 CANCEL = threading.Event()  # set by cancel_task(): the running AI job stops at its next step
 PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used to eat 150s here)
 YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding the argument or 0)
@@ -147,7 +152,7 @@ SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ON
   {"type": "url", "url": "<https://...>"}   opens it in the default browser on the user's desktop
   {"type": "locate", "what": "<thing on screen, e.g. 'the first video thumbnail on the YouTube homepage'>"}
       screenshots the screen and returns its center as x,y on a 0-1000 scale of the screen
-  {"type": "click", "x": <0-1000>, "y": <0-1000>, "clicks": 1}   real mouse click in the user's desktop
+  {"type": "click", "x": <0-1000>, "y": <0-1000>, "clicks": 1}   real mouse click; ONLY at the x,y the LAST locate returned
   {"type": "focus", "app": "<window title or program name>"}   brings that window to the front (launches it if needed)
   {"type": "type", "app": "<window or program>", "text": "<text>", "enter": false}   focuses it, pastes text (newlines kept)
   {"type": "type", "text": "<text>"}   types into whatever already has focus (prefer the app form above)
@@ -163,6 +168,12 @@ Rules:
   use them for any UI work (never SendKeys/WScript tricks). locate before clicking anything whose position you
   don't know; wait 3-5s after opening a page.
   Before "done" ok=true for UI goals, verify (title or locate); never claim success you did not check. ps steps must never wait for input or open blocking editors.
+- NO BLIND CLICKS: every click must come right after a locate of that exact thing, using the x,y it returned.
+  A click is refused if no locate came first, the x,y differ, the front window changed, or the screen at that
+  spot changed since the locate. One locate = one click; locate again before the next click.
+- Every UI result ends with "front window: <title>". Read it before every next step. If it is not the app/page the
+  goal needs, focus the right window or open the right URL first; if you cannot get there, send done ok=false.
+  If locate says "not found", do not guess coordinates: scroll, wait, or send done ok=false.
 - Return 1-3 steps at a time. After they run you get their output (trimmed) and plan the next ones.
 - Prefer a saved recipe when one fits. Use the url step for web pages.
 - Never format disks, delete system folders or registry keys, or reboot, unless the goal explicitly allows it.
@@ -663,7 +674,18 @@ def register(mcp, pc, kill: Path):
             out = "(python not found, retried with py) " + out
         return ok, out
 
+    def front() -> str:
+        ok, out = pyui("import pygetwindow as w;print('FRONT:'+str(w.getActiveWindowTitle()))", 15)
+        m = re.search(r"FRONT:(.*)", out)
+        return m.group(1).strip() if m else "unknown"
+
     def ui(step: dict) -> tuple[bool, str]:
+        ok, out = _ui(step)
+        if step.get("type") in ("url", "focus", "type", "key", "wait") and "front window:" not in out:
+            out = f"{out}\nfront window: {front()}"
+        return ok, out
+
+    def _ui(step: dict) -> tuple[bool, str]:
         k = step.get("type")
         if k == "url":
             url = str(step.get("url", ""))
@@ -677,7 +699,24 @@ def register(mcp, pc, kill: Path):
             return pyui("import pygetwindow as w;print(w.getActiveWindowTitle())")
         if k == "click":
             x, y, n = float(step.get("x", 500)), float(step.get("y", 500)), int(step.get("clicks", 1))
-            return pyui(f"g.click(int({x}/1000*W),int({y}/1000*H),clicks={max(1, min(3, n))});print('clicked')")
+            seen = dict(SEEN)
+            SEEN.clear()  # one locate = one click
+            if not seen:
+                return False, "refused: blind click. Run a locate for the thing first, then click its x,y."
+            if abs(x - seen["x"]) > 15 or abs(y - seen["y"]) > 15:
+                return False, (f"refused: click x={x:.0f} y={y:.0f} is not where locate found "
+                               f"'{seen['what']}' (x={seen['x']} y={seen['y']}). Locate again.")
+            code = (FP + f"import pygetwindow as w,time\nt=str(w.getActiveWindowTitle())\n"
+                    f"x,y=int({x}/1000*W),int({y}/1000*H)\n"
+                    f"if t!={seen['title']!r}: print('REFUSED: front window is now '+repr(t)+', locate was on '+{seen['title']!r})\n"
+                    f"else:\n d=diff(fp(x,y),{seen['fp']!r})\n"
+                    f" if d>{FP_TOL}: print('REFUSED: the screen at that spot changed since locate (diff %d), locate again'%d)\n"
+                    f" else:\n  g.click(x,y,clicks={max(1, min(3, n))});time.sleep(1.2)\n"
+                    f"  print('clicked '+{seen['what'][:60]!r}+chr(10)+'front window: '+str(w.getActiveWindowTitle()))\n")
+            ok, out = pyui(code, 25)
+            if "REFUSED" in out or "clicked" not in out:
+                return False, out.replace("REFUSED", "refused")
+            return ok, out
         if k == "focus":
             return winctl("focus", str(step.get("app", "")))
         if k == "type" and step.get("app"):
@@ -687,15 +726,31 @@ def register(mcp, pc, kill: Path):
         if k == "key":
             keys = [x.strip().lower() for x in str(step.get("keys", "")).split("+") if x.strip()]
             return pyui(f"g.hotkey(*{keys!r});print('pressed')")
-        # locate: screenshot -> Gemini vision -> 0-1000 coords
+        # locate: screenshot -> Gemini vision -> 0-1000 coords, then remember window + what the spot looks like
+        SEEN.clear()
+        before = front()
         r = pc("/screenshot", {"width": 1280}, timeout=20)
         if "error" in r:
             return False, r["error"]
         what = str(step.get("what", ""))
         try:
-            return True, _locate(r["image_b64"], what)
+            res = _locate(r["image_b64"], what)
         except Exception as e:
             return False, f"locate failed: {str(e)[:150]}"
+        m = re.match(r"x=(\d+) y=(\d+)", res)
+        if not m:
+            return False, f"{res}\nfront window: {before}"
+        x, y = int(m.group(1)), int(m.group(2))
+        ok, out = pyui(FP + "import pygetwindow as w,json\n"
+                       f"print('SEEN:'+json.dumps({{'t':str(w.getActiveWindowTitle()),'f':fp(int({x}/1000*W),int({y}/1000*H))}}))", 20)
+        m2 = re.search(r"SEEN:(.*)", out)
+        if not m2:
+            return False, f"locate could not check the screen: {_trim(out, 150)}"
+        d = json.loads(m2.group(1))
+        if d["t"] != before:
+            return False, f"window changed while locating ({before!r} -> {d['t']!r}); locate again\nfront window: {d['t']}"
+        SEEN.update(x=x, y=y, title=d["t"], fp=d["f"], what=what)
+        return True, f"{res}\nfront window: {d['t']}"
 
     def upload(path: str, content: str, jid: str, deadline: float) -> int:
         """Write a file on the PC: base64 chunks into a temp file, then decode with WriteAllBytes.
@@ -780,6 +835,7 @@ def register(mcp, pc, kill: Path):
         messages = [{"role": "system", "content": SYSTEM + _learned()},
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
         steps_run = 0
+        SEEN.clear()
         key, done_steps = _rkey(goal), []
 
         def _replay(saved: list) -> bool:
@@ -792,6 +848,9 @@ def register(mcp, pc, kill: Path):
             return True
 
         cached = None if "fresh" in goal.lower() else _recipe_get(key)
+        if cached and any(st.get("type") in ("click", "locate") for st in cached):
+            _recipe_drop(key)  # old recipe with blind coordinate clicks
+            cached = None
         if cached:
             if _replay(cached):
                 _log(f"[{tid}] recipe replayed ({len(cached)} steps, 0 tokens)")
@@ -818,7 +877,7 @@ def register(mcp, pc, kill: Path):
                 kind = step.get("type")
                 if kind == "done":
                     ok_d = bool(step.get("ok", True))
-                    if ok_d and done_steps and not any(d.get("type") == "locate" for d in done_steps):
+                    if ok_d and done_steps and not any(d.get("type") in ("locate", "click") for d in done_steps):
                         _recipe_put(key, done_steps)
                     return ok_d, str(step.get("summary", "done")).strip()
                 if steps_run >= MAX_STEPS:
