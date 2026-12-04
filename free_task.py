@@ -1055,6 +1055,7 @@ def register(mcp, pc, kill: Path):
         ok, out = run_ps(f"$env:JARVIS_EXPECT='{base64.b64encode(expect.encode()).decode()}'; " + f'py "$env:USERPROFILE\\jarvis\\uiclick.py" {action} {b[0]} {b[1]} {b[2]} 2>&1', 40)
         lines = [l for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
         line = lines[-1] if lines else out.strip()
+        line = re.sub(r"\s+", " ", re.sub(r"^STDERR: py : |\s+At line:.*$", "", line, flags=re.S))  # drop PowerShell error wrapping
         _log(f"[uia] {action} {name[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
         return ("" if ok else "failed: ") + line[:600]
 
@@ -1066,6 +1067,7 @@ def register(mcp, pc, kill: Path):
         ok, out = run_ps(f"$env:JARVIS_EXPECT='{base64.b64encode(expect.encode()).decode()}'; " + f'py "$env:USERPROFILE\\jarvis\\ocrclick.py" {action} {b[0]} {b[1]} {"double" if double else ""} 2>&1', 40)
         lines = [l for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
         line = lines[-1] if lines else out.strip()
+        line = re.sub(r"\s+", " ", re.sub(r"^STDERR: py : |\s+At line:.*$", "", line, flags=re.S))  # drop PowerShell error wrapping
         _log(f"[ocr] {action} {text[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
         return ("" if ok else "failed: ") + line[:1500]
 
