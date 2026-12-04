@@ -13,22 +13,22 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L114-126: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L129-225
 
-## autonomy.py (333 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
-- load L27-31
-- push L34-41
-- local L44-51: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
-- page_text L54-59
-- condition L62-71: True/False for app_opened/screen_has/lab, None when it could not be ch
-- fires L74-108: Why rule r fires now, else None. Watch triggers fire on the change (fa
-- digest L111-138
-- ask L141-145: One small JSON reply from the free models (same provider rotation and 
-- judge L154-160
-- act L163-191
-- check_rule L205-222: Validated copy of a model-written rule, or raise ValueError.
-- watch L225-256
-- tick L259-269
-- loop L272-294
-- start L297-298
+## autonomy.py (342 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+- load L28-32
+- push L35-42
+- local L45-52: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
+- page_text L55-60
+- condition L63-72: True/False for app_opened/screen_has/lab, None when it could not be ch
+- fires L75-109: Why rule r fires now, else None. Watch triggers fire on the change (fa
+- digest L112-139
+- ask L142-146: One small JSON reply from the free models (same provider rotation and 
+- judge L155-161
+- act L164-192
+- check_rule L206-223: Validated copy of a model-written rule, or raise ValueError.
+- watch L226-257
+- tick L260-270
+- loop L273-303
+- start L306-307
 
 ## free_task.py (1110 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.

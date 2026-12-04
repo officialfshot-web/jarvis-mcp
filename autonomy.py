@@ -17,6 +17,7 @@ import free_task as ft
 SCHED = Path("/home/jarvis/work/data/schedule.json")
 STATE = Path("/home/jarvis/work/data/autonomy_state.json")  # kept across restarts so nothing re-fires
 ALERTS = Path("/var/lib/jarvis-alerts/state.json")
+OUTBOX = Path("/home/jarvis/work/data/push.txt")  # first line = title, rest = message; pushed then deleted
 REVIEW = Path("/home/jarvis/work/data/review_queue.jsonl")  # "unsure" items, read and cleared by the Claude planner
 TOPIC, CMD, PIN = os.environ.get("NTFY_TOPIC", ""), os.environ.get("JARVIS_CMD_TOPIC", ""), os.environ.get("JARVIS_CMD_PIN", "")
 WEATHER = os.environ.get("JARVIS_WEATHER_PLACE", "")  # empty: wttr.in guesses from the lab's internet address
@@ -284,6 +285,14 @@ def loop():
                             act({"goal": t[len(PIN) + 1:].strip()}, "phone")
                         elif t:
                             ft._log("[auto:phone] ignored message without the right PIN")
+        except Exception:
+            pass
+        try:
+            if OUTBOX.exists():  # the Claude planner (or anything) leaves a message here
+                t, _, body = OUTBOX.read_text(errors="replace").partition("\n")
+                OUTBOX.unlink()
+                push(t.strip() or "Jarvis", body.strip() or t)
+                ft._log(f"[auto] outbox pushed: {t[:60]!r}")
         except Exception:
             pass
         try:
