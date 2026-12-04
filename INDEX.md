@@ -14,7 +14,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (528 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+## autonomy.py (541 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
 - load L37-41
 - push L47-58
 - feats L61-65: Bernoulli features: unique words (3+ letters, no stopwords) plus which
@@ -30,58 +30,65 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - judge L208-214
 - score L217-230: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
 - scorecard L233-255: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
-- readiness L258-280: How close each job is to running without free models: local share, plu
-- act L283-324
-- check_rule L338-355: Validated copy of a model-written rule, or raise ValueError.
-- watch L358-389
-- tick L392-402
-- loop L405-459
-- start L462-463
+- shadow L258-263
+- readiness L266-290: How close each job is to running without free models: local share, plu
+- act L293-334
+- check_rule L348-365: Validated copy of a model-written rule, or raise ValueError.
+- watch L368-399
+- tick L402-412
+- loop L415-469
+- start L472-473
 
-## free_task.py (1236 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
-- yt_intent L51-58: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L200-206
-- _stats L209-213
-- _count L216-229: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L232-234
-- _jobs_today L237-244
-- stats_line L247-255: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _blocked L258-264
-- _post L267-271
-- _rules L277-284: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L287-307: Returns (text, cut_off, tokens_used).
-- _qwen L310-317
-- _groq_models L320-330: Configured Groq models that Groq currently serves, in preference order
-- _gemini L333-350: Returns (text, cut_off, tokens_used).
-- _gemini2 L353-355
-- _ollama L361-370: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L373-385: OpenRouter free model (OpenAI-compatible).
-- _locate L391-417: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L420-433: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L436-447: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L450-451
-- college L457-468: Training log for later local models: one JSON line per decision. Trimm
-- wilson_low L471-476: 95% lower bound on a success rate from k of n: a few lucky agreements 
-- _health L482-493: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
-- _sick L496-499: Over half of the last 3-10 calls failed, the latest within 10 min: try
-- _order L502-504: Healthy providers first, keeping the given preference order; sick ones
-- _step_timeout L507-512: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
-- Progress L515-535: Loop guard. Fingerprint each step as hash(front window, step, result w
-- _call L538-585: Long JSON reply from the first provider that works, rotating on errors
-- _ask L588-617: Action mode: next steps from the first provider that works. Returns a 
-- _clean L620-622
-- _trim L625-627
-- _safe_path L630-635: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L638-646: {path: content} from a model reply, keeping only safe paths.
-- _tok L649-650
-- _save_job L653-667: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L676-678
-- _recipe_get L681-690
-- _recipe_put L693-700
-- _recipe_drop L706-712
-- _learned L715-720
-- _learn L723-738: After a failed job, a free model writes one short general lesson (max 
-- register L741-1188: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+## free_task.py (1327 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+- yt_intent L53-60: (command, arg) when the goal is a plain YouTube request, else None.
+- _log L202-208
+- _stats L211-215
+- _count L218-231: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L234-236
+- _jobs_today L239-246
+- stats_line L249-257: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _blocked L260-266
+- _post L269-273
+- _rules L279-286: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L289-309: Returns (text, cut_off, tokens_used).
+- _qwen L312-319
+- _groq_models L322-332: Configured Groq models that Groq currently serves, in preference order
+- _gemini L335-352: Returns (text, cut_off, tokens_used).
+- _gemini2 L355-357
+- _ollama L363-372: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L375-387: OpenRouter free model (OpenAI-compatible).
+- _locate L393-419: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L422-435: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L438-449: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L452-453
+- college L459-470: Training log for later local models: one JSON line per decision. Trimm
+- wilson_low L473-478: 95% lower bound on a success rate from k of n: a few lucky agreements 
+- _health L484-495: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
+- _sick L498-501: Over half of the last 3-10 calls failed, the latest within 10 min: try
+- _order L504-506: Healthy providers first, keeping the given preference order; sick ones
+- _step_timeout L509-514: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
+- Progress L517-537: Loop guard. Fingerprint each step as hash(front window, step, result w
+- _call L540-587: Long JSON reply from the first provider that works, rotating on errors
+- _ask L590-619: Action mode: next steps from the first provider that works. Returns a 
+- _clean L622-624
+- _trim L627-629
+- _safe_path L632-637: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L640-648: {path: content} from a model reply, keeping only safe paths.
+- _tok L651-652
+- _save_job L655-669: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L678-680
+- _recipe_key L683-690: The saved recipe name this goal would replay (same match as _recipe_ge
+- _college_rows L696-700
+- _router L703-711
+- _mode_model L714-721
+- _route_check L724-737: Router claimed a goal the regex/recipes did not: one tiny free-model y
+- _route L740-756: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
+- _recipe_get L759-768
+- _recipe_put L771-778
+- _recipe_drop L784-790
+- _learned L793-798
+- _learn L801-816: After a failed job, a free model writes one short general lesson (max 
+- register L819-1277: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
@@ -142,6 +149,21 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _tail L458-465
 - jobs L468-485: Background jobs started with ~/.local/bin/bgjob, running first, then n
 - jobs_route L488-489
+
+## localbrain.py (209 lines) - Local math that replaces free-model calls once it has proved itself (see free_task.dispatch / _run).
+- grams L34-36
+- Router L39-66
+- examples L69-78
+- learn_example L81-92: Online k-NN: a confirmed paraphrase becomes a new neighbour.
+- describe L95-97
+- words L104-105
+- Mode L108-131: Multinomial naive Bayes: P(w | c) = (n_cw + 1) / (N_c + |V|). (A prese
+- entropy L134-135
+- mode_pick L138-141: ("build"|"action"|"unsure", p_build).
+- labels_from_log L144-158: (goal, mode) pairs from free_task.log: START goal=... and SPEC ... mod
+- wilson_low L161-165
+- shadow_ready L168-172: (ready, agree, n) over the last 200 judged shadow rows of one capabili
+- loo L175-186: Leave-one-out on the mode picker, per true class: {class: [decided, co
 
 ## pc/ocrclick.py (121 lines) - Read / find / click on-screen TEXT with the built-in Windows OCR (runs locally: no AI, no tokens, no
 - arg L14-16

@@ -255,6 +255,14 @@ def scorecard(days=7, now=None, log_lines=None, taps=None):
     return "\n".join(out + readiness(now - days * 86400, taps))
 
 
+def shadow(rows, cap, label):
+    R = [r for r in rows if r.get("cap") == cap and r.get("by") == "shadow" and r.get("agree") is not None][-200:]
+    k, n = sum(bool(r["agree"]) for r in R), len(R)
+    live = sum(r.get("cap") == cap and r.get("by") == "local" for r in rows)
+    return (f"{label}: {k}/{n}, 95% lower bound {100 * ft.wilson_low(k, n):.0f}% (takes over at 95%, needs 30+)"
+            + (f"; LIVE, decided {live} times" if live else "") if n else f"{label}: no samples yet")
+
+
 def readiness(t0, taps, rows=None):
     """How close each job is to running without free models: local share, plus Bayes-vs-you agreement judged by
     its 95% Wilson lower bound (about 190 straight agreements are needed to prove 98%)."""
@@ -277,6 +285,8 @@ def readiness(t0, taps, rows=None):
             f"Alert decisions by Bayes alone: {share('judge')}",
             f"Bayes agrees with your taps: {pct(agree, len(fb))}, 95% lower bound "
             f"{100 * ft.wilson_low(agree, len(fb)):.0f}%",
+            shadow(rows, "route", "Router (shadow) right when it claimed a command"),
+            shadow(rows, "mode", "Build/action pick (shadow) right when it said action"),
             "Model calls by stage: " + (", ".join(f"{k} {v}" for k, v in sorted(calls.items(), key=lambda x: -x[1])) or "none")]
 
 
@@ -525,4 +535,7 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     r = "\n".join(readiness(5, [{"t": 9, "p": 0.9, "y": 1}, {"t": 9, "p": 0.8, "y": 0}], R))
     assert "no model: 1/2 = 50%" in r and "Bayes alone: 1/1 = 100%" in r and "taps: 1/2 = 50%" in r, r
     assert "lower bound 9%" in r and "Model calls by stage: action 2" in r, r
+    R2 = [{"t": 10, "cap": "route", "by": "shadow", "agree": True}] * 9 + [{"t": 10, "cap": "route", "by": "shadow", "agree": None}]
+    r = "\n".join(readiness(5, [], R2))
+    assert "claimed a command: 9/9, 95% lower bound 70%" in r and "said action: no samples yet" in r, r
     print("autonomy self-check ok")

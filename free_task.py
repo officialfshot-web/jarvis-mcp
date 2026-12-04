@@ -20,6 +20,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import localbrain as brain
+
 MAX_STEPS = 15
 ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
 AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running and lands in last_result()
@@ -678,6 +680,82 @@ def _rkey(goal: str) -> str:
     return " ".join(w for w in words if w not in _FILLER)
 
 
+def _recipe_key(goal: str):
+    """The saved recipe name this goal would replay (same match as _recipe_get), else None."""
+    try:
+        import difflib
+        d, k = json.loads(PC_RECIPES.read_text()), _rkey(goal)
+        return k if k in d else next(iter(difflib.get_close_matches(k, list(d), n=1, cutoff=0.9)), None)
+    except Exception:
+        return None
+
+
+_BRAIN: dict = {}  # cached router (rebuilt when recipes/examples change) and mode model
+
+
+def _college_rows(n: int = 600) -> list:
+    try:
+        return [json.loads(x) for x in COLLEGE.read_text().splitlines()[-n:] if x.strip()]
+    except Exception:
+        return []
+
+
+def _router():
+    stamp = tuple(f.stat().st_mtime if f.exists() else 0 for f in (PC_RECIPES, brain.EXAMPLES))
+    if _BRAIN.get("rstamp") != stamp:
+        try:
+            rec = list(json.loads(PC_RECIPES.read_text()))
+        except Exception:
+            rec = []
+        _BRAIN["router"], _BRAIN["rstamp"] = brain.Router(brain.examples(rec)), stamp
+    return _BRAIN["router"]
+
+
+def _mode_model():
+    if "mode" not in _BRAIN:
+        try:
+            lab = brain.labels_from_log(LOG.read_text(errors="replace").splitlines())
+        except Exception:
+            lab = []
+        _BRAIN["mode"] = brain.Mode(lab)
+    return _BRAIN["mode"]
+
+
+def _route_check(goal: str, pred: str) -> None:
+    """Router claimed a goal the regex/recipes did not: one tiny free-model yes/no labels it (precision sample);
+    a yes also becomes a new router example (online k-NN)."""
+    try:
+        d = _call(["groq", "qwen", "gemini"], [{"role": "user", "content":
+                  f'A voice assistant got the command: "{goal[:300]}"\nDoes it mean exactly this: '
+                  f'"{brain.describe(pred)}"? Reply only JSON {{"yes": true}} or {{"yes": false}}'}],
+                  time.time() + 40, _new_job(), "route_check", temperature=0.0, cap=20)
+        yes = d.get("yes") is True
+        college("route", "shadow", goal, pred, actual="checked", agree=yes)
+        if yes:
+            brain.learn_example(pred, goal)
+    except Exception as e:
+        _log(f"[route] check failed: {e}"[:200])
+
+
+def _route(goal: str, yt):
+    """Shadow-runs the TF-IDF router next to the regex/recipes and logs agreement. Once the 95% Wilson lower bound
+    of its precision clears brain.READY it also handles YouTube commands the regex missed (no model call)."""
+    try:
+        pred, cos, gap = _router().route(goal)
+        rk = None if yt else _recipe_key(goal)
+        actual = f"yt:{yt[0]}" if yt else (f"recipe:{rk}" if rk else "ai")
+        agree = None if pred == "ai" or actual == "ai" else pred == actual  # precision: only when it claims something
+        college("route", "shadow", goal, pred, actual=actual, cos=cos, gap=gap, agree=agree)
+        if pred != "ai" and actual == "ai":
+            if brain.shadow_ready(_college_rows(), "route")[0] and pred.startswith("yt:"):
+                _log(f"[route] local router took {goal[:80]!r} -> {pred} (cos {cos})")
+                return pred[3:], ""
+            threading.Thread(target=_route_check, args=(goal, pred), daemon=True).start()
+    except Exception as e:
+        _log(f"[route] error: {e}"[:200])
+    return None
+
+
 def _recipe_get(key: str):
     try:
         d = json.loads(PC_RECIPES.read_text())
@@ -1083,16 +1161,26 @@ def register(mcp, pc, kill: Path):
             return finish(False, f"PC not reachable ({env[:150]})")
         lines = (env.split("\n", 1)[1] if "\n" in env else "").splitlines() + ["", "", ""]
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
+        pick, pb = brain.mode_pick(_mode_model(), goal)
+        local = pick == "action" and brain.shadow_ready(_college_rows(), "mode")[0]
         try:
             t1 = time.time()
-            plan = _call(["groq", "gemini", "gemini2", "openrouter", "ollama"], [
-                {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
-                                                     *(("design",) if UI_WORDS.search(goal) else ()))},
-                {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)
+            if local:  # proved in shadow: skip the spec call for plain action jobs
+                plan, job["providers"]["plan"] = {"spec": ""}, "local-bayes"
+            else:
+                plan = _call(["groq", "gemini", "gemini2", "openrouter", "ollama"], [
+                    {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
+                                                         *(("design",) if UI_WORDS.search(goal) else ()))},
+                    {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)
         except Exception as e:
             return finish(False, f"plan stage failed ({e})"[:300])
         spec = str(plan.get("spec", ""))
         mode = "build" if plan.get("files") else "action"
+        if local:
+            college("mode", "local", goal, "action", p=pb)
+        else:  # shadow: only an "action" pick would skip the call, so that is what gets graded
+            college("mode", "shadow", goal, pick, actual=mode, p=pb, agree=(mode == "action") if pick == "action" else None)
+            _mode_model().add(goal, mode)
         _log(f"[{jid}] SPEC via {job['providers']['plan']} {time.time() - t1:.1f}s mode={mode} ref={plan.get('style_ref')!r} files={plan.get('files')}")
         if mode == "build":
             try:
@@ -1129,6 +1217,7 @@ def register(mcp, pc, kill: Path):
         if raw or RAW_CMD.match(goal):
             return raw_run(goal)
         yt = yt_intent(goal)
+        yt = _route(goal, yt) or yt
         if yt:  # no model call: saves the free quota for real jobs
             t0 = time.time()
             ok, out = run_ps(f"& \"{WORKER}\\recipes\\yt_{yt[0]}.ps1\" '{yt[1].replace(chr(39), chr(39) * 2)}' 2>&1", 30)
@@ -1233,4 +1322,6 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert 10 <= _step_timeout("groq", 25) <= 12 and _step_timeout("qwen", 25) == 25
     HEALTH.clear()
     assert wilson_low(0, 0) == 0 and abs(wilson_low(150, 150) - 0.975) < 0.01 and wilson_low(9, 10) < 0.9
+    globals()["COLLEGE"] = Path("/tmp/college_selfcheck.jsonl")  # keep test rows out of the real log
+    assert _route("pause youtube", ("pause", "")) is None  # shadow: the regex result stands
     print("free_task self-check ok")
