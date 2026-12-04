@@ -36,3 +36,5 @@ Updated: 2026-12-03 (voice session)
 - vm_task DISABLED: the owner wants no free-model changes on the server. Server fixes = plain restarts/rollback only.
 - Selftest auto-restarts down services (no AI).
 - autonomy.py: phone commands (ntfy topic JARVIS_CMD_TOPIC, message "<PIN> <goal>", in env file) and schedule (~/work/data/schedule.json) run PC jobs via free_task; results pushed to phone.
+
+See docs/ARCHITECTURE.md for the architecture, schematics and math.
