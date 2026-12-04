@@ -37,43 +37,43 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L379-433
 - start L436-437
 
-## free_task.py (1110 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
-- yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L197-203
-- _stats L206-210
-- _count L213-226: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L229-231
-- _jobs_today L234-241
-- stats_line L244-252: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _blocked L255-261
-- _post L264-268
-- _rules L274-281: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L284-304: Returns (text, cut_off, tokens_used).
-- _qwen L307-314
-- _groq_models L317-327: Configured Groq models that Groq currently serves, in preference order
-- _gemini L330-347: Returns (text, cut_off, tokens_used).
-- _gemini2 L350-352
-- _ollama L358-367: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L370-382: OpenRouter free model (OpenAI-compatible).
-- _locate L388-414: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L417-430: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L433-444: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L447-448
-- _call L451-494: Long JSON reply from the first provider that works, rotating on errors
-- _ask L497-522: Action mode: next steps from the first provider that works. Returns a 
-- _clean L525-527
-- _trim L530-532
-- _safe_path L535-540: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L543-551: {path: content} from a model reply, keeping only safe paths.
-- _tok L554-555
-- _save_job L558-572: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L581-583
-- _recipe_get L586-595
-- _recipe_put L598-605
-- _recipe_drop L611-617
-- _learned L620-625
-- _learn L628-643: After a failed job, a free model writes one short general lesson (max 
-- register L646-1081: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+## free_task.py (1113 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+- yt_intent L50-57: (command, arg) when the goal is a plain YouTube request, else None.
+- _log L199-205
+- _stats L208-212
+- _count L215-228: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L231-233
+- _jobs_today L236-243
+- stats_line L246-254: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _blocked L257-263
+- _post L266-270
+- _rules L276-283: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L286-306: Returns (text, cut_off, tokens_used).
+- _qwen L309-316
+- _groq_models L319-329: Configured Groq models that Groq currently serves, in preference order
+- _gemini L332-349: Returns (text, cut_off, tokens_used).
+- _gemini2 L352-354
+- _ollama L360-369: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L372-384: OpenRouter free model (OpenAI-compatible).
+- _locate L390-416: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L419-432: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L435-446: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L449-450
+- _call L453-496: Long JSON reply from the first provider that works, rotating on errors
+- _ask L499-524: Action mode: next steps from the first provider that works. Returns a 
+- _clean L527-529
+- _trim L532-534
+- _safe_path L537-542: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L545-553: {path: content} from a model reply, keeping only safe paths.
+- _tok L556-557
+- _save_job L560-574: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L583-585
+- _recipe_get L588-597
+- _recipe_put L600-607
+- _recipe_drop L613-619
+- _learned L622-627
+- _learn L630-645: After a failed job, a free model writes one short general lesson (max 
+- register L648-1083: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
@@ -169,19 +169,21 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - focus L165-190: Returns (hwnd, note) or calls out() with a failure line.
 - main L193-226
 
-## pc/yt.py (216 lines) - YouTube control for Jarvis recipes. One headed Chromium (profile %USERPROFILE%\jarvis\yt-profile) st
-- ubol_on L23-29: Installed and enabled in the profile (its MV3 worker sleeps when idle;
-- out L32-35
-- port_open L43-46
-- ensure_browser L49-68: Installed Chrome (what channel="chrome" runs) with its own profile, la
-- yt_page L71-76
-- video L79-80
-- status L83-94
-- play L97-103
-- first_watch_link L106-122: First video link: YouTube's current markup first, then (if a redesign 
-- yt_pids L125-131: PIDs of chrome.exe running on our yt-profile (never the user's main Ch
-- stop L134-153
-- main L156-210
+## pc/yt.py (276 lines) - YouTube control for Jarvis recipes. One headed Chromium (profile %USERPROFILE%\jarvis\yt-profile) st
+- ubol_on L26-32: Installed and enabled in the profile (its MV3 worker sleeps when idle;
+- out L35-38
+- port_open L46-49
+- ensure_browser L52-71: Installed Chrome (what channel="chrome" runs) with its own profile, la
+- yt_page L74-79
+- video L82-83
+- status L86-102
+- play L105-111
+- first_watch_link L114-130: First video link: YouTube's current markup first, then (if a redesign 
+- refresh_favorites L133-154: Find the newest 'YYYY Recap' playlist in the YouTube Music library and
+- favorites L157-171: Random song from the cached Recap list, played inside the playlist so 
+- yt_pids L174-180: PIDs of chrome.exe running on our yt-profile (never the user's main Ch
+- stop L183-202
+- main L205-270
 
 ## plugins/active/lean.py (53 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L9-24

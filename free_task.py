@@ -35,6 +35,8 @@ PLAN_CALL = 25  # max seconds per plan-stage model call (Gemini overloads used t
 YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding the argument or 0)
     (r"^(?:play|search(?: for)?|put on|find)\s+(.+?)\s+on (?:youtube|yt)$", "search", 1),
     (r"^(?:youtube|yt)\s+(?:search(?: for)?|play)\s+(.+)$", "search", 1),
+    (r"^play (?:me )?(?:one of |some(?:thing)? (?:of |from )?)?my (?:fav(?:ou?rite)?s?|recap)(?: songs?| music)?$"
+     r"|^play (?:me )?something i like$|^(?:youtube|yt) favorites$", "favorites", 0),
     (r"^play (?:my )?(?:youtube|yt)(?: home(?:page)?| feed)?$|^(?:youtube|yt) play_home$", "play_home", 0),
     (r"^(?:pause|stop playing) (?:the )?(?:youtube|yt|video|music)$|^(?:youtube|yt) pause$", "pause", 0),
     (r"^(?:resume|unpause|continue) (?:the )?(?:youtube|yt|video|music)$|^(?:youtube|yt) resume$", "resume", 0),
@@ -1107,4 +1109,5 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert yt_intent("pause youtube") == ("pause", "") and yt_intent("volume 30") == ("volume", "30")
     assert yt_intent("next video") == ("next", "") and yt_intent("play my youtube") == ("play_home", "")
     assert yt_intent("open youtube and summarize the first video") is None
+    assert yt_intent("Play me one of my favorite songs") == ("favorites", "") and yt_intent("play my favs") == ("favorites", "")
     print("free_task self-check ok")

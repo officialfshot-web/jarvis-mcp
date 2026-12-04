@@ -1,9 +1,10 @@
 """YouTube control for Jarvis recipes. One headed Chromium (profile %USERPROFILE%\\jarvis\\yt-profile) stays open;
 each command attaches over CDP, acts on the <video> element with JavaScript, prints one line, exits within 15s.
-Usage: py yt.py play_url <url> | play_home | search <query> | pause | resume | toggle | next | volume <0-100> | status | stop
+Usage: py yt.py play_url <url> | play_home | favorites | search <query> | pause | resume | toggle | next | volume <0-100> | status | stop
 """
 import json
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -15,6 +16,8 @@ import urllib.parse
 PORT = 9333
 PROFILE = os.path.join(os.environ["USERPROFILE"], "jarvis", "yt-profile")
 HOME = "https://www.youtube.com/"
+MUSIC = "https://music.youtube.com/"
+FAV = os.path.join(os.environ["USERPROFILE"], "jarvis", "yt-favorites.json")  # cached Recap playlist id
 CHROME = os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe")
 # uBOL is installed once from the Web Store into PROFILE: branded Chrome 137+ ignores --load-extension
 UBOL = "ddkjiahejlhfcafbddmgiahcphecmpfh"
@@ -35,7 +38,7 @@ def out(msg: str, code: int = 0):
     os._exit(code)  # skip Playwright teardown: the browser must stay open
 
 
-threading.Timer(14, lambda: out("error: timed out after 14s", 1)).start()
+threading.Timer(60 if sys.argv[1:2] == ["refresh_favorites"] else 14, lambda: out("error: timed out after 14s", 1)).start()
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -88,7 +91,12 @@ def status(page) -> str:
         ubol += " | SIGNED OUT: sign in once in the yt Chrome window"
     if s is None:
         return f"no video on page ({ubol}): " + page.url[:80]
-    title = page.title().removesuffix(" - YouTube")
+    title = page.title().removesuffix(" - YouTube Music").removesuffix(" - YouTube")
+    if page.url.startswith(MUSIC):  # YT Music keeps the song in its player bar, not the tab title
+        page.wait_for_timeout(800)
+        title = page.evaluate("""() => { const b = document.querySelector('ytmusic-player-bar');
+            const t = b && b.querySelector('.title'), a = b && b.querySelector('.byline');
+            return t && t.innerText ? t.innerText + (a ? ' - ' + a.innerText.split('\\u2022')[0].trim() : '') : null; }""") or title
     d = f"{int(s['d']) // 60}:{int(s['d']) % 60:02d}" if s["d"] and s["d"] == s["d"] else "?"
     return (f"{'paused' if s['p'] else 'playing'}{' AD' if s['ad'] else ''} | {title[:70]} | "
             f"{int(s['t']) // 60}:{int(s['t']) % 60:02d}/{d} | vol {round(s['v'] * 100)}{' muted' if s['m'] else ''} | {ubol}")
@@ -120,6 +128,47 @@ def first_watch_link(page, sel: str, ms: int):
         if href:
             return href
     return None
+
+
+def refresh_favorites(browser) -> str:
+    """Find the newest 'YYYY Recap' playlist in the YouTube Music library and cache its song ids (own tab, so
+    playback is untouched). Slow (the playlist page renders 100 rows), so it runs detached from 'favorites'."""
+    page = browser.contexts[0].new_page()
+    try:
+        page.goto(MUSIC + "library/playlists", wait_until="domcontentloaded", timeout=12000)
+        page.wait_for_selector("a[href*='list=']", timeout=10000, state="attached")
+        best = page.evaluate("""() => [...document.querySelectorAll('a[href*="list="]')]
+            .map(a => [((a.innerText || a.title || '').match(/\\b(\\d{4}) Recap\\b/) || [])[1], new URL(a.href).searchParams.get('list')])
+            .filter(x => x[0] && x[1]).sort().pop() || null""")
+        pid, name = (best[1], best[0] + " Recap") if best else ("LM", "Liked Music")
+        page.goto(MUSIC + "playlist?list=" + pid, wait_until="domcontentloaded", timeout=12000)
+        page.wait_for_selector("ytmusic-responsive-list-item-renderer a[href*='watch?v=']", timeout=20000, state="attached")
+        ids = page.evaluate("""() => [...new Set([...document.querySelectorAll('a[href*="watch?v="]')]
+            .map(a => new URL(a.href).searchParams.get('v')).filter(Boolean))]""")
+    finally:
+        page.close()
+    if not ids:
+        return f"error: {name} has no songs"
+    with open(FAV, "w", encoding="utf-8") as f:
+        json.dump({"id": pid, "name": name, "ids": ids, "t": time.time()}, f)
+    return f"ok: {name}, {len(ids)} songs cached"
+
+
+def favorites(page) -> str:
+    """Random song from the cached Recap list, played inside the playlist so the next songs keep auto-loading.
+    Refreshes the cache in the background when it is missing or a week old (picks up next year's Recap)."""
+    try:
+        with open(FAV, encoding="utf-8") as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        c = {}
+    if not c.get("ids") or time.time() - c.get("t", 0) > 7 * 86400:
+        flags = 0x00000008 | 0x00000200 | 0x08000000  # detached, own group, no window
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "refresh_favorites"], creationflags=flags)
+    pid = c.get("id", "LM")
+    if not c.get("ids"):  # first run: start the playlist from the top while the list is cached
+        return play(page, f"{MUSIC}watch?list={pid}")
+    return play(page, f"{MUSIC}watch?v={random.choice(c['ids'])}&list={pid}")
 
 
 def yt_pids() -> list:
@@ -158,7 +207,10 @@ def main():
     with sync_playwright() as p:
         if cmd == "stop":
             out(stop(p), 0)
-        if cmd not in ("play_url", "play_home", "search", "pause", "resume", "toggle", "next", "volume", "status"):
+        if cmd == "refresh_favorites":
+            ensure_browser()
+            out(refresh_favorites(p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}", timeout=8000)))
+        if cmd not in ("play_url", "play_home", "favorites", "search", "pause", "resume", "toggle", "next", "volume", "status"):
             out(f"error: unknown command {cmd!r}", 1)  # before launching Chrome for nothing
         ensure_browser()
         page = yt_page(p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}", timeout=5000))
@@ -172,12 +224,20 @@ def main():
             if not href:
                 out("error: home feed is empty (this profile has no sign-in/history); use search", 1)
             out(play(page, href))
+        if cmd == "favorites":
+            out(favorites(page))
         if cmd == "search":
             if not arg:
                 out("error: search needs a query", 1)
             page.goto(HOME + "results?search_query=" + urllib.parse.quote_plus(arg), wait_until="domcontentloaded", timeout=9000)
             href = first_watch_link(page, "ytd-video-renderer a[href*='/watch?v=']", 6000)
             out(play(page, href) if href else f"error: no results for {arg!r}", 0 if href else 1)
+        if cmd == "next" and page.url.startswith(MUSIC):  # YT Music has its own player bar
+            cur = page.url
+            page.click("ytmusic-player-bar .next-button", timeout=3000)
+            page.wait_for_function("u => location.href !== u", arg=cur, timeout=5000)
+            page.wait_for_timeout(1500)
+            out(status(page))
         if cmd == "next":
             # Next button's link, else the first related video (live streams have no Next link)
             href = page.evaluate("""() => { const a = document.querySelector('.ytp-next-button');
