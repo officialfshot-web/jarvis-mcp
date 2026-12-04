@@ -490,5 +490,55 @@ def jobs_route(req):
     return JSONResponse({"jobs": jobs()}, headers={"Cache-Control": "no-store"})
 
 
-ROUTES = [Route("/api/health", health_route), Route("/api/weather", weather_route), Route("/api/net", net_route), Route("/api/lab", lab_route), Route("/api/jobs", jobs_route),
+# ---------------------------------------------------------------- /api/learning
+DATA = Path.home() / "work" / "data"
+
+
+def learning(now=None, rows=None, memory=None, days=14) -> dict:
+    """Alert decisions made alone (local memory) vs by asking a free model, the daily judge-call rate,
+    and the newest labels the memory learned (autonomy.py writes college.jsonl and embed_memory.json)."""
+    now = now or time.time()
+    if rows is None:
+        try:
+            rows = [json.loads(l) for l in (DATA / "college.jsonl").read_text().splitlines() if '"judge"' in l]
+        except (OSError, ValueError):
+            rows = []
+    if memory is None:
+        try:
+            memory = json.loads((DATA / "embed_memory.json").read_text())
+        except (OSError, ValueError):
+            memory = {}
+    rows = [r for r in rows if r.get("cap") == "judge"]
+    day0 = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1)) - (days - 1) * 86400  # midnight, days-1 ago
+    per = [{"n": 0, "model": 0} for _ in range(days)]
+    for r in rows:
+        i = int((r.get("t", 0) - day0) // 86400)
+        if 0 <= i < days:
+            per[i]["n"] += 1
+            per[i]["model"] += r.get("by") == "model"
+    ex = memory.get("ex", [])
+    return {"alone": sum(r.get("by") == "local" for r in rows), "model": sum(r.get("by") == "model" for r in rows),
+            "days": per, "examples": len(ex), "taps": memory.get("taps", 0),
+            "labels": [{k: e.get(k) for k in ("t", "y", "src", "x")} for e in ex[-5:][::-1]]}
+
+
+def learning_route(req):
+    return JSONResponse(learning(), headers={"Cache-Control": "no-store"})
+
+
+ROUTES = [Route("/api/health", health_route), Route("/api/learning", learning_route), Route("/api/weather", weather_route), Route("/api/net", net_route), Route("/api/lab", lab_route), Route("/api/jobs", jobs_route),
           Mount("/static", StaticFiles(directory=HERE / "static", check_dir=False), name="static")]
+
+
+if __name__ == "__main__":  # self-check: venv/bin/python hud_ext.py (reads nothing from disk)
+    now = time.mktime((2026, 12, 4, 15, 0, 0, 0, 0, -1))
+    R = [{"t": now - 3600, "cap": "judge", "by": "model"}, {"t": now - 60, "cap": "judge", "by": "local"},
+         {"t": now - 86400, "cap": "judge", "by": "model"}, {"t": now - 30 * 86400, "cap": "judge", "by": "local"},
+         {"t": now, "cap": "job", "by": "model"}]
+    M = {"taps": 2, "ex": [{"t": 1, "y": 1, "src": "tap", "x": "a", "v": [1]}, {"t": 2, "y": 0, "src": "judge", "x": "b", "v": [1]}]}
+    d = learning(now, R, M)
+    assert (d["alone"], d["model"], d["examples"], d["taps"]) == (2, 2, 2, 2), d
+    assert d["days"][-1] == {"n": 2, "model": 1} and d["days"][-2] == {"n": 1, "model": 1} and len(d["days"]) == 14
+    assert d["labels"][0] == {"t": 2, "y": 0, "src": "judge", "x": "b"} and "v" not in d["labels"][1]
+    assert learning(now, [], {})["days"][0] == {"n": 0, "model": 0}
+    print("hud_ext self-check ok")

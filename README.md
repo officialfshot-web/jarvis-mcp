@@ -23,7 +23,7 @@
 | 🖥️ **Drives the PC** | Opens apps, clicks buttons by name or by on-screen text, fills forms, and replays saved recipes for free. |
 | 🛰️ **Watches the lab** | Checks the router, both Proxmox nodes and the internet every minute, and warns *before* something gets slow. |
 | 🔔 **Proactive** | Rules in plain English ("tell me when pve2 goes down", "digest at 8am"). Fires on change, not on every tick. |
-| 🧠 **Learns what you care about** | A Bayes filter learns from 👍/👎 taps on your phone. The more you tap, the fewer model calls it makes. |
+| 🧠 **Learns what you care about** | A local embedding memory (Ollama, free) learns from 👍/👎 taps on your phone. The more you tap, the fewer model calls it makes. |
 | 🎵 **Instant music** | "Play me one of my favorite songs" answers in ~0.5 s with the song name (from your YouTube Music Recap); the music follows. |
 | 🎓 **Unplugs its own AI** | Local math runs next to the free models in shadow mode and takes over once it proves itself (95% confidence bound). |
 | 📊 **Grades itself** | An hourly scorecard covering success, cost, reuse, precision and calibration. |
@@ -62,7 +62,7 @@ flowchart LR
     P2[pve2]
     subgraph VM["Jarvis VM"]
       MCP[server.py<br/>MCP tools]
-      AUT[autonomy.py<br/>rules · Bayes · judge]
+      AUT[autonomy.py<br/>rules · memory · judge]
       ALR[alerts.py<br/>EMA latency]
       OLL[ollama<br/>local fallback]
       DATA[(data/)]
@@ -82,7 +82,7 @@ flowchart LR
 
 **Three layers, cheapest first:**
 
-1. **Math** (Bayes, entropy, moving averages) runs on every event and costs nothing.
+1. **Math** (local embeddings, entropy, moving averages) runs on every event and costs nothing.
 2. **Free models** (Groq → … → local Ollama) are called only when the math is unsure.
 3. **Claude** is optional: one planning run a day, or when you ask it something directly.
 
@@ -92,8 +92,8 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  E[event: page changed · app opened · host down · timer] --> F[word features]
-  F --> B["Bayes → p = σ(z)"]
+  E[event: page changed · app opened · host down · timer] --> F["embedding v<br/>(nomic-embed-text, local)"]
+  F --> B["memory probe → p"]
   B --> H{"H(p) < 0.47 bits?<br/>(p > 0.9 or p < 0.1)"}
   H -- sure --> D{p > 0.5?}
   D -- yes --> PUSH[📱 push with 👍/👎]
@@ -107,7 +107,7 @@ flowchart TB
   L --> B
 ```
 
-The loop shrinks over time: every judge answer and every tap trains Bayes, so it becomes "sure" more often and skips the model call.
+The loop shrinks over time: every judge answer and every tap is stored in the memory, so it becomes "sure" more often and skips the model call.
 
 ---
 
@@ -115,12 +115,13 @@ The loop shrinks over time: every judge answer and every tap trains Bayes, so it
 
 | Piece | Equation | What it does |
 |---|---|---|
-| **Likelihood** | $P(w\mid c)=\dfrac{n_{c,w}+1}{N_c+2}$ | How often word *w* appears in important vs noise events (add-one smoothed). |
-| **Prior** | $P(c)=\dfrac{N_c+1}{N_1+N_0+2}$ | Base rate, smoothed so one early tap can't dominate. |
-| **Log-odds** | $z=\ln\dfrac{P(1)}{P(0)}+\sum_w \ln\dfrac{P(w\mid1)}{P(w\mid0)}$ | Adds up the evidence from every word. |
-| **Sigmoid** | $p=\sigma(z)=\dfrac{1}{1+e^{-z}}$ | Turns evidence into a probability. |
+| **Embedding** | $v=e(x)/\lVert e(x)\rVert$, $e$ = `nomic-embed-text` on the VM's Ollama (768-d, URLs removed) | Turns the event text into meaning. Local and free; nothing leaves the VM. |
+| **Centroids** | $\mu_c=\sum_{i:\,y_i=c}\lambda_i v_i$, over the examples of **this rule** only | Where past useful (1) and noise (0) events of this rule sit. |
+| **Probe score** | $s(v)=\cos(v,\mu_1)-\cos(v,\mu_0)$ | Closer to useful or to noise. The difference cancels what every event of a page shares. |
+| **Calibration** | $\hat p=\sigma(a\,s+b)$; $a,b$ by Newton on leave-one-out scores, penalty $0.01\,a^2$ | Turns the score into a probability honestly: each example is scored without itself. |
+| **Evidence shrink** | $p=\dfrac{1+N\hat p}{2+N},\quad N=\sum_i\lambda_i$ | Little evidence keeps $p$ near 0.5, so a new rule always asks the judge first. One class seen so far: $p=\frac{1+N_1}{2+N}$. |
 | **Entropy gate** | $H(p)=-p\log_2p-(1-p)\log_2(1-p)<0.47$ | Decides alone only when at least 90% sure either way. |
-| **Learning** | $n_{c,w}\mathrel{+}=\lambda,\ \lambda\in\{1,\ 0.5\}$ | Your taps count twice as much as the judge's answers. |
+| **Learning** | store $(v,\,y,\,\lambda)$, $\lambda\in\{1,\ 0.5\}$, newest 1000 kept | Your taps count twice as much as the judge's answers. Ollama down: $p=0.5$, the judge decides. |
 | **Latency baseline** | $m\mathrel{+}=\alpha d,\quad v\leftarrow(1-\alpha)(v+\alpha d^2),\quad \alpha=0.05$ | Each host's normal speed and its jitter. |
 | **Slow test** | $x>m+\max(3\sigma,\ 20\text{ms},\ m)$ | Slow means 3σ out, at least 20 ms, and double normal, for 2 minutes. |
 | **Loop guard** | $s_t=\text{hash}(\text{window},\text{step},\text{result})$, stop if any $s_t$ appears 3× | Failed jobs stop in ~30 s instead of the 105 s timeout. |
@@ -131,7 +132,7 @@ The loop shrinks over time: every judge answer and every tap trains Bayes, so it
 | **Scorecard** | $S=\tfrac{\text{ok}}{\text{runs}},\ C=\tfrac{\text{tokens}}{\text{ok}},\ R=\tfrac{\text{recipe}}{\text{runs}},\ P=\tfrac{\text{liked}}{\text{rated}},\ B=\tfrac1n\sum(p_i-y_i)^2$ | How smart it is: success, cost, reuse, precision, calibration. |
 
 > [!NOTE]
-> **Worked example.** An event scores $p = 0.885$, so $H = 0.516$ bits. That is above the 0.47 cutoff, so Bayes asks the judge. After one more 👍 on similar text, $p = 0.91$ and $H < 0.47$, so Bayes decides alone from then on with zero model calls.
+> **Worked example.** On a "Grades" page watch, "Final grade posted" and "Cookie banner updated" embed at cosine 0.91 because the page wording dominates, so no similarity threshold can tell them apart. The centroid difference $s$ cancels that shared part. In a simulation with 24 real embedded events (12 grade posts, 12 kinds of page noise, 200 events, 12 runs), the memory asked the judge about 26 times, then decided alone, with 0 confident mistakes in 2,400 decisions. It also decided 20 of 24 never-seen texts confidently, all correctly. A brand-new rule starts at $p = 0.5$, $H = 1$ bit, so it always asks first.
 > Self-check: `venv/bin/python autonomy.py`
 
 > [!TIP]
@@ -145,7 +146,7 @@ Full derivations, diagrams and measured costs are in **[docs/ARCHITECTURE.md](do
 
 ```mermaid
 flowchart LR
-  G[goal] --> L[local math<br/>router · Bayes]
+  G[goal] --> L[local math<br/>router · memory]
   G --> M[free model]
   L -- shadow guess --> C[(college.jsonl<br/>every decision)]
   M -- real answer --> C
@@ -221,7 +222,7 @@ flowchart LR
 
 ```
 server.py        MCP server (tools/ auto-loaded)
-autonomy.py      rules, triggers, Bayes, entropy gate, judge, feedback, scorecard + readiness
+autonomy.py      rules, triggers, embedding memory, entropy gate, judge, feedback, scorecard + readiness
 localbrain.py    TF-IDF router, tempered Bayes build/action pick, Wilson takeover bar
 alerts.py        1-min lab checks + EMA latency
 free_task.py     PC automation loop with the window guard

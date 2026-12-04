@@ -26,10 +26,10 @@ flowchart LR
     P2[Proxmox pve2 .115]
     subgraph VM["Jarvis VM (Ubuntu)"]
       MCP[jarvis-mcp server<br/>/opt/jarvis-mcp]
-      AUT[autonomy.py<br/>triggers · Bayes · judge]
+      AUT[autonomy.py<br/>triggers · memory · judge]
       ALR[alerts.py<br/>1-min timer · EMA latency]
       OLL[ollama qwen2.5:1.5b<br/>local fallback]
-      DATA[(~/work/data<br/>schedule · bayes · scorecard)]
+      DATA[(~/work/data<br/>schedule · memory · scorecard)]
     end
     subgraph PC["Windows PC"]
       AG[PC agent :8766<br/>via SSH reverse tunnel]
@@ -62,7 +62,7 @@ flowchart TB
   RULES --> FIRE{trigger fired?<br/>edge-triggered}
   FIRE -->|no| END[(state saved)]
   FIRE -->|yes| ACT[action: digest · steps · goal · push]
-  ACT --> GATE[Bayes + entropy gate]
+  ACT --> GATE[memory probe + entropy gate]
   GATE -->|sure| DEC[important / noise]
   GATE -->|unsure| JUDGE[free-model judge]
   JUDGE --> DEC
@@ -70,7 +70,7 @@ flowchart TB
   DEC -->|important| PUSH[ntfy push + feedback buttons]
   DEC -->|unsure / judge failed| REVIEW[review_queue.jsonl → planner]
   PUSH --> TAP[user tap] -->|weight 1| LEARN
-  LEARN --> BAYES[(bayes.json)]
+  LEARN --> MEM[(embed_memory.json)]
   T2[hourly] --> SC[scorecard.txt]
   T3[watchdog 5 min] -.restarts.-> MCP[jarvis-mcp]
   T4[selftest 04:00] -.checks.-> MCP
@@ -85,12 +85,12 @@ PC actions (free_task, do_task, click_text, click_screen_text, run_steps) all go
 ```mermaid
 sequenceDiagram
   participant Tr as Trigger
-  participant B as Bayes
+  participant B as Memory
   participant J as Free judge
   participant U as You (phone)
   participant Q as Review queue
-  Tr->>B: event text → word features
-  B->>B: p = σ(log-odds), H(p)
+  Tr->>B: event text → embedding v (local Ollama)
+  B->>B: p = shrunk σ(a·s+b), H(p)
   alt H(p) < 0.47 bits
     B-->>U: push if p > 0.5 (else drop)
   else unsure
@@ -109,31 +109,29 @@ sequenceDiagram
 
 ## 4. The math
 
-### 4.1 Naive Bayes "is this important?"
+### 4.1 Embedding memory: "is this important?"
 
-Each event becomes a set of whole-word features $w$ (regex `\b[a-z][a-z']{2,}\b`, no digits so IDs don't leak in). For class $c \in \{1 = \text{important}, 0 = \text{noise}\}$, Bernoulli likelihood with add-one (Laplace) smoothing:
-
-$$
-P(w \mid c) = \frac{n_{c,w} + 1}{N_c + 2}
-$$
-
-Smoothed prior (so one early tap can't dominate):
+Each event's text (URLs removed) becomes a unit vector $v$ from `nomic-embed-text`, served by Ollama on the VM (768 dimensions, free, nothing leaves the VM). Labelled examples $(v_i, y_i, \lambda_i)$ are kept **per rule**, so what counts for "Grades" never leaks into "GPU price". Class centroids for $c \in \{1 = \text{important}, 0 = \text{noise}\}$:
 
 $$
-P(c) = \frac{N_c + 1}{N_1 + N_0 + 2}
+\mu_c = \sum_{i:\,y_i = c} \lambda_i v_i
 $$
 
-Log-odds over the event's words:
+Probe score: is the event closer to past useful or to past noise events? The difference cancels the wording every event of a page shares (raw cosine: same class 0.926, other class 0.909, which is hopeless for a threshold):
 
 $$
-z = \ln\frac{P(1)}{P(0)} + \sum_{w \in \text{event}} \ln\frac{P(w\mid 1)}{P(w\mid 0)}
+s(v) = \cos(v, \mu_1) - \cos(v, \mu_0)
 $$
 
-Probability via the sigmoid:
+Calibration: $\hat p = \sigma(a s + b)$, with $a, b$ fitted by Newton's method on **leave-one-out** scores (each example scored against centroids without itself), weighted by $\lambda_i$, with an L2 penalty $0.01\,a^2$. In simulation, a penalty of 0.1 needed 4x more judge calls and 0.001 went confidently wrong on 1 run of 3.
+
+Evidence shrink toward 0.5, with $N = \sum_i \lambda_i$ (one class seen so far: $p = \frac{1 + N_1}{2 + N}$):
 
 $$
-p = \sigma(z) = \frac{1}{1 + e^{-z}}
+p = \frac{1 + N \hat p}{2 + N}
 $$
+
+A brand-new rule has $N = 0$, so $p = 0.5$ and it always asks the judge first. If Ollama is down, there is no vector: $p = 0.5$, the judge decides, and nothing is stored.
 
 ### 4.2 Entropy gate — "am I sure enough to decide alone?"
 
@@ -143,22 +141,22 @@ $$
 H(p) = -p\log_2 p - (1-p)\log_2(1-p)
 $$
 
-Bayes decides alone only if $H(p) < 0.47$ bits, which is the same as $p > 0.9$ or $p < 0.1$ (since $H(0.9) \approx 0.469$). Otherwise it asks the free judge.
+The memory decides alone only if $H(p) < 0.47$ bits, which is the same as $p > 0.9$ or $p < 0.1$ (since $H(0.9) \approx 0.469$). Otherwise it asks the free judge.
 
-**Worked example** (from the self-check in `autonomy.py`): after a few labels, an event scores $p \approx 0.885$, so $H \approx 0.516 > 0.47$ → not sure → ask the judge. One more 👍 tap on similar text pushes $p$ to ≈ 0.91, $H < 0.47$ → Bayes now decides on its own, zero model calls.
+**Worked example** (simulation with 24 real embedded events, 12 runs of 200): a new rule asks the judge about 26 times, then decides alone. 0 confident mistakes in 2,400 decisions; 20 of 24 never-seen texts were decided confidently, all correctly.
 
 ### 4.3 Learning weights
 
-| Source | Weight added to counts |
+| Source | Weight $\lambda$ of the stored example |
 |---|---|
 | Your tap 👍/👎 on a push | 1.0 |
 | Free judge verdict | 0.5 |
 
 $$
-n_{c,w} \leftarrow n_{c,w} + \lambda,\qquad N_c \leftarrow N_c + \lambda,\qquad \lambda \in \{1, 0.5\}
+N \leftarrow N + \lambda,\qquad \lambda \in \{1, 0.5\}\quad\text{(newest 1000 examples kept)}
 $$
 
-So the judge teaches Bayes, but your taps count twice as much and override it over time. The more Bayes learns, the fewer judge calls → cost trends toward 0.
+So the judge teaches the memory, but your taps count twice as much and override it over time. The more it learns, the fewer judge calls → cost trends toward 0.
 
 ### 4.4 "Getting slow" early warning (alerts.py)
 
@@ -304,7 +302,7 @@ Considered and skipped because they wouldn't pay for themselves at this scale: S
 
 | File | Role |
 |---|---|
-| `autonomy.py` | triggers, Bayes, entropy gate, judge, feedback, digest, scorecard (`venv/bin/python autonomy.py` runs the self-check) |
+| `autonomy.py` | triggers, embedding memory, entropy gate, judge, feedback, digest, scorecard (`venv/bin/python autonomy.py` runs the self-check) |
 | `alerts.py` | 1-min host checks + EMA slow warning |
 | `free_task.py`, `tools/run_steps.py` | PC automation with window/URL guard |
 | `pc/uiclick.py`, `pc/ocrclick.py` | click by UI name / OCR text, refuse on mismatch |

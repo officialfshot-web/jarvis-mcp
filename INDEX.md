@@ -14,30 +14,32 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (541 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
-- load L37-41
-- push L47-58
-- feats L61-65: Bernoulli features: unique words (3+ letters, no stopwords) plus which
-- bayes_p L68-76: P(important | features) by naive Bayes with add-one smoothing, compute
-- entropy L79-80
-- learn L83-92
-- local L95-102: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
-- page_text L105-110
-- condition L113-122: True/False for app_opened/screen_has/lab, None when it could not be ch
-- fires L125-159: Why rule r fires now, else None. Watch triggers fire on the change (fa
-- digest L162-192
-- ask L195-199: One small JSON reply from the free models (same provider rotation and 
-- judge L208-214
-- score L217-230: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
-- scorecard L233-255: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
-- shadow L258-263
-- readiness L266-290: How close each job is to running without free models: local share, plu
-- act L293-334
-- check_rule L348-365: Validated copy of a model-written rule, or raise ValueError.
-- watch L368-399
-- tick L402-412
-- loop L415-469
-- start L472-473
+## autonomy.py (608 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+- load L40-44
+- push L50-61
+- embed L64-76: Unit-length nomic-embed-text vector from the VM's Ollama, or None when
+- _sig L79-80
+- mem_p L83-122: P(important | v) from one rule's labelled examples ex = [{v, y, w}] (R
+- rule_ex L125-126
+- entropy L129-130
+- learn L133-141
+- local L144-151: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
+- page_text L154-159
+- condition L162-171: True/False for app_opened/screen_has/lab, None when it could not be ch
+- fires L174-208: Why rule r fires now, else None. Watch triggers fire on the change (fa
+- digest L211-241
+- ask L244-248: One small JSON reply from the free models (same provider rotation and 
+- judge L257-263
+- score L266-279: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
+- scorecard L282-304: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
+- shadow L307-312
+- readiness L315-339: How close each job is to running without free models: local share, plu
+- act L342-385
+- check_rule L399-416: Validated copy of a model-written rule, or raise ValueError.
+- watch L419-450
+- tick L453-463
+- loop L466-521
+- start L524-525
 
 ## free_task.py (1328 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L53-60: (command, arg) when the goal is a plain YouTube request, else None.
@@ -116,7 +118,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - remote_input L300-324
 - guarded L335-339
 
-## hud_ext.py (494 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
+## hud_ext.py (544 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
 - service_state L56-61
 - errors_today L64-74: Count today's '===== YYYY-MM-DD ...' headers (same rule as the command
 - health L77-82
@@ -149,6 +151,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _tail L459-466
 - jobs L469-486: Background jobs started with ~/.local/bin/bgjob, running first, then n
 - jobs_route L489-490
+- learning L497-522: Alert decisions made alone (local memory) vs by asking a free model, t
+- learning_route L525-526
 
 ## local_cfg.py (22 lines) - Site-specific settings (domain, LAN hosts, owner name, home location) live in local.json next to thi
 

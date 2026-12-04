@@ -72,7 +72,7 @@ Check: `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8765/m
 
 **4. Optional local model** (fallback when the free cloud models are rate-limited)
 ```bash
-curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen2.5:1.5b
+curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen2.5:1.5b && ollama pull nomic-embed-text
 ```
 
 **5. Cloudflare tunnel**

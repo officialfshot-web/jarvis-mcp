@@ -11,8 +11,9 @@ Actions, in this order, any mix: "digest": true (summary, no AI) | "steps": "<ru
 "judge": true + "care": "<what matters to the user>": a free model reads what fired and decides:
   important -> phone push, unsure -> REVIEW queue for the daily Claude planner, noise -> log only.
 watch("<plain English>") turns a request into a judged rule with a free model (one call per rule).
-Before the free judge, a naive-Bayes filter learned from your Useful / Not useful taps decides alone when it is
-sure (entropy < 0.47 bits, i.e. p > 0.9 or p < 0.1): 0 tokens. Taps arrive on the ntfy topic <JARVIS_CMD_TOPIC>-fb."""
+Before the free judge, a local memory of labelled events (nomic-embed-text vectors from the VM's Ollama, kernel
+probe per rule, calibrated on your Useful / Not useful taps) decides alone when it is sure (entropy < 0.47 bits, i.e. p > 0.9 or
+p < 0.1): 0 tokens, nothing leaves the VM. Taps arrive on the ntfy topic <JARVIS_CMD_TOPIC>-fb."""
 import difflib, hashlib, html, json, math, os, re, threading, time, urllib.request
 from pathlib import Path
 import free_task as ft
@@ -22,11 +23,13 @@ ALERTS = Path("/var/lib/jarvis-alerts/state.json")
 OUTBOX = Path("/home/jarvis/work/data/push.txt")  # first line = title, rest = message; pushed then deleted
 FEEDBACK = Path("/home/jarvis/work/data/feedback_log.jsonl")  # one line per tap: time, predicted p, answer y
 SCORE = Path("/home/jarvis/work/data/scorecard.txt")  # rewritten hourly; the planner reads it
-PENDING = Path("/home/jarvis/work/data/feedback_pending.json")  # pushed event id -> features
-BAYES = Path("/home/jarvis/work/data/bayes.json")  # class counts + per-word counts, learned from feedback
-SURE = 0.47  # bits: below this the Bayes filter decides alone (= p above 0.9 or below 0.1)
-STOP = set("the and for with that this from your you are was were have has had will can not but all any new page "
-           "changed http https www com org net".split())
+PENDING = Path("/home/jarvis/work/data/feedback_pending.json")  # pushed event id -> vector, p, first line
+MEMORY = Path("/home/jarvis/work/data/embed_memory.json")  # labelled examples: vector, label, weight, source
+EMBED_MODEL = os.environ.get("JARVIS_EMBED_MODEL", "nomic-embed-text")
+SURE = 0.47  # bits: below this the memory decides alone (= p above 0.9 or below 0.1)
+REG = 0.01  # L2 on the calibration slope. Simulated: 0.1 needs 4x more judge calls, 0.001 went confidently wrong
+KEEP = 1000  # shortcut: newest 1000 examples (~5 MB JSON, <1 s per decision); move vectors to a binary file if it grows
+_mem_lock = threading.Lock()
 REVIEW = Path("/home/jarvis/work/data/review_queue.jsonl")  # "unsure" items, read and cleared by the Claude planner
 TOPIC, CMD, PIN = os.environ.get("NTFY_TOPIC", ""), os.environ.get("JARVIS_CMD_TOPIC", ""), os.environ.get("JARVIS_CMD_PIN", "")
 WEATHER = os.environ.get("JARVIS_WEATHER_PLACE", "")  # empty: wttr.in guesses from the lab's internet address
@@ -58,38 +61,84 @@ def push(title, msg, fid=""):
         pass
 
 
-def feats(r, event):
-    """Bernoulli features: unique words (3+ letters, no stopwords) plus which rule and trigger fired."""
-    # shortcut: drops tokens with digits (ids, hashes, times); keep them if numbers ever matter (e.g. prices)
-    words = {w for w in re.findall(r"\b[a-z][a-z']{2,}\b", event.lower()) if w not in STOP}
-    return sorted(words | {f"rule:{r.get('name', '')}".lower(), "kind:" + event.split(":", 1)[0].lower()})
+def embed(text):
+    """Unit-length nomic-embed-text vector from the VM's Ollama, or None when it is down (then the judge decides).
+    URLs are dropped: they repeat in every event of a rule and drown out what changed."""
+    try:
+        text = re.sub(r"https?://\S+", "", text)[:2000]
+        body = json.dumps({"model": EMBED_MODEL, "input": "classification: " + text}).encode()
+        req = urllib.request.Request("http://127.0.0.1:11434/api/embed", body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            v = json.loads(r.read())["embeddings"][0]
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [round(x / n, 4) for x in v]
+    except Exception:
+        return None
 
 
-def bayes_p(f, m):
-    """P(important | features) by naive Bayes with add-one smoothing, computed in log space."""
-    n = m.get("n", {})
-    lp = {}
-    for c in ("imp", "noise"):
-        nc, tot = n.get(c, 0), n.get("imp", 0) + n.get("noise", 0)
-        cnt = m.get("w", {}).get(c, {})
-        lp[c] = math.log((nc + 1) / (tot + 2)) + sum(math.log((cnt.get(w, 0) + 1) / (nc + 2)) for w in f)
-    return 1 / (1 + math.exp(lp["noise"] - lp["imp"]))
+def _sig(z):
+    return 1 / (1 + math.exp(-max(-30.0, min(30.0, z))))
+
+
+def mem_p(v, ex):
+    """P(important | v) from one rule's labelled examples ex = [{v, y, w}] (README, "The math"):
+    s = cos(v, mu_useful) - cos(v, mu_noise)   (the difference cancels what every event of the rule shares)
+    p_hat = sigmoid(a*s + b), a and b fitted by Newton on leave-one-out scores (L2 = REG on a)
+    p = (1 + N*p_hat) / (2 + N), N = total label weight, so with little evidence p stays near 0.5."""
+    if not v:
+        return 0.5
+    dot = lambda x, y: sum(i * j for i, j in zip(x, y))
+    S, W = [[0.0] * len(v), [0.0] * len(v)], [0.0, 0.0]  # weighted vector sums and weights per class
+    for e in ex:
+        W[e["y"]] += e["w"]
+        S[e["y"]] = [a + e["w"] * b for a, b in zip(S[e["y"]], e["v"])]
+    N = W[0] + W[1]
+    if not (W[0] and W[1]):
+        return (1 + W[1]) / (2 + N)  # only one class seen yet: plain counts
+
+    def score(u, drop=None):  # drop = leave this example out of its centroid
+        c = []
+        for y in (0, 1):
+            m = S[y] if not drop or drop["y"] != y else [a - drop["w"] * b for a, b in zip(S[y], drop["v"])]
+            n = math.sqrt(dot(m, m))
+            c.append(dot(u, m) / n if n > 1e-9 else 0.0)
+        return c[1] - c[0]
+    pts = [(score(e["v"], e), e["y"], e["w"]) for e in ex]
+    a = b = 0.0
+    for _ in range(25):
+        ga, gb, haa, hab, hbb = REG * a, 0.0, REG, 0.0, 1e-6
+        for x, y, w in pts:
+            q = _sig(a * x + b)
+            ga, gb = ga + w * (q - y) * x, gb + w * (q - y)
+            h = w * q * (1 - q)
+            haa, hab, hbb = haa + h * x * x, hab + h * x, hbb + h
+        det = haa * hbb - hab * hab
+        if det <= 1e-12:
+            break
+        da, db = (hbb * ga - hab * gb) / det, (haa * gb - hab * ga) / det
+        a, b = a - da, b - db
+        if abs(da) + abs(db) < 1e-6:
+            break
+    return (1 + N * _sig(a * score(v) + b)) / (2 + N)
+
+
+def rule_ex(rule):
+    return [e for e in load(MEMORY, {}).get("ex", []) if e.get("r") == rule]
 
 
 def entropy(p):
     return -sum(q * math.log2(q) for q in (p, 1 - p) if q > 0)
 
 
-def learn(f, y, weight=1.0):
-    m = load(BAYES, {})
-    c = "imp" if y else "noise"
-    n = m.setdefault("n", {})
-    n[c] = n.get(c, 0) + weight
-    cnt = m.setdefault("w", {}).setdefault(c, {})
-    for w in f:
-        cnt[w] = cnt.get(w, 0) + weight
-    m["taps"] = m.get("taps", 0) + (weight == 1.0)
-    BAYES.write_text(json.dumps(m))
+def learn(v, y, weight=1.0, src="tap", x="", rule=""):
+    if not v:
+        return  # Ollama was down when the event was seen: nothing to remember it by
+    with _mem_lock:
+        m = load(MEMORY, {})
+        m["ex"] = (m.get("ex", []) + [{"t": round(time.time()), "y": int(bool(y)), "w": weight, "src": src,
+                                        "r": rule, "x": x[:160], "v": v}])[-KEEP:]
+        m["taps"] = m.get("taps", 0) + (src == "tap")
+        MEMORY.write_text(json.dumps(m, separators=(",", ":")))
 
 
 def local():
@@ -173,9 +222,9 @@ def digest():
     except Exception:
         n = 0
     out.append(f"Waiting for Claude's review: {n}")
-    m = load(BAYES, {})
-    out.append(f"Filter learned from {m.get('taps', 0)} taps ({m.get('n', {}).get('imp', 0):g} useful / "
-               f"{m.get('n', {}).get('noise', 0):g} noise, model labels at half weight)")
+    ex = load(MEMORY, {}).get("ex", [])
+    out.append(f"Memory: {len(ex)} labelled events, {sum(e['src'] == 'tap' for e in ex)} from your taps "
+               f"({sum(e['y'] for e in ex)} useful / {sum(1 - e['y'] for e in ex)} noise, model labels at half weight)")
     out.append("Pages changed (24h): " + (", ".join(ch) if ch else "none"))
     since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(day_ago))
     try:
@@ -264,7 +313,7 @@ def shadow(rows, cap, label):
 
 
 def readiness(t0, taps, rows=None):
-    """How close each job is to running without free models: local share, plus Bayes-vs-you agreement judged by
+    """How close each job is to running without free models: local share, plus memory-vs-you agreement judged by
     its 95% Wilson lower bound (about 190 straight agreements are needed to prove 98%)."""
     if rows is None:
         try:
@@ -282,8 +331,8 @@ def readiness(t0, taps, rows=None):
             calls[r["cap"]] = calls.get(r["cap"], 0) + 1
     return ["", "Local readiness (unplug a model when share >= 98% and agreement bound >= 98%)",
             f"Jobs done with no model: {share('job')}",
-            f"Alert decisions by Bayes alone: {share('judge')}",
-            f"Bayes agrees with your taps: {pct(agree, len(fb))}, 95% lower bound "
+            f"Alert decisions by local memory alone: {share('judge')}",
+            f"Memory agrees with your taps: {pct(agree, len(fb))}, 95% lower bound "
             f"{100 * ft.wilson_low(agree, len(fb)):.0f}%",
             shadow(rows, "route", "Router (shadow) right when it claimed a command"),
             shadow(rows, "mode", "Build/action pick (shadow) right when it said action"),
@@ -307,21 +356,23 @@ def act(r, why):
         msg = "\n".join(out) or "(no actions)"
         title = f"Jarvis: {r.get('name') or why.splitlines()[0]}"
         if r.get("judge"):
-            f = feats(r, why if msg == "(no actions)" else f"{why}\n{msg}")
-            p = bayes_p(f, load(BAYES, {}))
+            head = f"{r.get('name') or 'rule'}: {why.splitlines()[0]}"
+            rule = r.get("name", "")
+            v = embed(why if msg == "(no actions)" else f"{why}\n{msg}")
+            p = mem_p(v, rule_ex(rule))
             if entropy(p) < SURE:
-                verdict, say, by = ("important" if p > 0.5 else "noise"), why.splitlines()[0][:200], f"bayes p={p:.2f}"
+                verdict, say, by = ("important" if p > 0.5 else "noise"), why.splitlines()[0][:200], f"memory p={p:.2f}"
             else:
                 verdict, say = judge(r, f"{why}\n{msg}")
-                by = f"free judge (bayes p={p:.2f} unsure)"
-                if verdict != "unsure":  # shortcut: model verdicts teach Bayes at half weight; taps outweigh them
-                    learn(f, verdict == "important", 0.5)
+                by = f"free judge (memory p={p:.2f} unsure{'' if v else ', no embedding'})"
+                if verdict != "unsure":  # shortcut: model verdicts teach the memory at half weight; taps outweigh them
+                    learn(v, verdict == "important", 0.5, "judge", head, rule)
             ft._log(f"[auto] {why.splitlines()[0]} -> {verdict} by {by}: {say!r}")
-            ft.college("judge", "local" if by.startswith("bayes") else "model", why[:400], verdict, p=round(p, 3))
+            ft.college("judge", "local" if by.startswith("memory") else "model", why[:400], verdict, p=round(p, 3))
             if verdict == "important":
                 fid = hashlib.sha1(f"{time.time()}{why}".encode()).hexdigest()[:8]
                 pend = load(PENDING, {})
-                pend[fid] = {"f": f, "p": round(p, 3)}
+                pend[fid] = {"v": v, "p": round(p, 3), "x": head, "r": rule}
                 PENDING.write_text(json.dumps(dict(list(pend.items())[-200:])))
                 push(title, f"{say}\n{why}"[:3000], fid)
             elif verdict == "unsure":
@@ -439,7 +490,8 @@ def loop():
                         pend = load(PENDING, {})
                         if hit and hit.group(1) in pend:
                             e, y = pend.pop(hit.group(1)), int(hit.group(2))
-                            learn(e["f"] if isinstance(e, dict) else e, y == 1)
+                            if isinstance(e, dict):  # old word-feature entries carry no vector: logged, not learned
+                                learn(e.get("v"), y == 1, 1.0, "tap", e.get("x", ""), e.get("r", ""))
                             if isinstance(e, dict):
                                 with FEEDBACK.open("a") as fh:
                                     fh.write(json.dumps({"t": time.time(), "p": e["p"], "y": y}) + "\n")
@@ -505,18 +557,33 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     pages = iter(["<p>Grades. Nothing yet.</p>", "<p>Grades. Nothing yet. Final grade posted: A.</p>"])
     st["e#t"] = 0; fires({"page_changed": "u"}, "e", st, lt)
     st["e#t"] = 0; assert fires({"page_changed": "u"}, "e", st, lt).endswith("New on the page: Final grade posted: A.")
-    m = {"n": {"imp": 10, "noise": 40}, "w": {"imp": {"grade": 6, "posted": 5}, "noise": {"grade": 1, "posted": 8}}}
-    p = bayes_p(["grade", "posted"], m)
-    assert abs(p - 0.8846) < 0.001 and abs(entropy(p) - 0.516) < 0.002 and entropy(p) > SURE  # escalates
-    assert abs(entropy(0.9) - SURE) < 0.005 and bayes_p(["x"], {}) == 0.5 and entropy(0.5) == 1.0
-    BAYES = Path("/tmp/bayes_selfcheck.json"); BAYES.unlink(missing_ok=True)
-    for _ in range(20):
-        learn(["grade", "posted", "kind:page changed"], True)
-        learn(["cookie", "banner", "kind:page changed"], False)
-    m = load(BAYES, {})
-    assert bayes_p(["grade", "posted"], m) > 0.9 and bayes_p(["cookie", "banner"], m) < 0.1 and m["taps"] == 40
-    assert len(feats({"name": "Grades"}, "page changed: https://x.edu\nNew: Final grade posted")) == 6
-    assert "bce" not in feats({}, "uuid fb56bce6-0cc6 changed")  # no letter runs from inside ids
+    assert abs(entropy(0.9) - SURE) < 0.005 and entropy(0.5) == 1.0
+    assert mem_p(None, [{"v": [1.0], "y": 1, "w": 1}]) == 0.5 and mem_p([1.0, 0.0], []) == 0.5
+    MEMORY = Path("/tmp/memory_selfcheck.json"); MEMORY.unlink(missing_ok=True)
+    for _ in range(9):
+        learn([1.0, 0.0], True, x="grades: final grade posted", rule="Solo")
+    assert abs(mem_p([0.0, 1.0], rule_ex("Solo")) - 10 / 11) < 1e-9  # one class only: counts, (1+9)/(2+9)
+    assert mem_p([1.0, 0.0], rule_ex("Other")) == 0.5  # memory is per rule
+    import random
+    rnd = random.Random(7)
+    u = lambda c: [x / math.sqrt(sum(y * y for y in c)) for x in c]
+    for i in range(12):  # two noisy clusters sharing a big common component (like a page's boilerplate)
+        learn(u([1.5, 1 + rnd.random() * .3, rnd.random() * .3]), True, 1.0, "tap", "useful", "Grades")
+        learn(u([1.5, rnd.random() * .3, 1 + rnd.random() * .3]), False, 0.5, "judge", "noise", "Grades")
+    E = rule_ex("Grades")
+    pu, pn = mem_p(u([1.5, 1.1, .1]), E), mem_p(u([1.5, .1, 1.1]), E)
+    assert pu > 0.9 and entropy(pu) < SURE and pn < 0.1 and entropy(pn) < SURE, (pu, pn)
+    assert 0.2 < mem_p(u([1.5, .6, .6]), E) < 0.8  # halfway between: unsure, goes to the judge
+    m = load(MEMORY, {})
+    assert m["taps"] == 21 and len(m["ex"]) == 33 and m["ex"][-1]["src"] == "judge"
+    learn(None, True); assert len(load(MEMORY, {})["ex"]) == 33  # no vector (Ollama down): nothing stored
+    g1, g2, pv = (embed(f"page changed: https://x.edu\nNew on the page: {t}") for t in
+                  ("Final grade posted for MATH 1314", "Midterm grade posted for ENGL 1301", "host pve2 is down"))
+    if g1:  # live check against the VM's Ollama, skipped when it is down
+        cos = lambda u, w: sum(x * y for x, y in zip(u, w))
+        assert abs(cos(g1, g1) - 1) < 1e-3 and cos(g1, g2) > cos(g1, pv), (cos(g1, g2), cos(g1, pv))
+    else:
+        print("note: Ollama embedding not reachable, live check skipped")
     now = time.mktime((2026, 12, 14, 12, 0, 0, 0, 0, -1))
     L = ["2026-12-10 09:00:00 [a] END action success: Opened X (5s, tokens {'groq': 1000, 'gemini': 200})",
          "2026-12-10 10:00:00 [b] END action failure: hit the limit (9s, tokens {'groq': 800})",
@@ -533,7 +600,7 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     R = [{"t": 10, "cap": "job", "by": "local"}, {"t": 10, "cap": "job", "by": "model"}, {"t": 10, "cap": "action", "by": "model"},
          {"t": 10, "cap": "action", "by": "model"}, {"t": 10, "cap": "judge", "by": "local"}, {"t": 1, "cap": "job", "by": "model"}]
     r = "\n".join(readiness(5, [{"t": 9, "p": 0.9, "y": 1}, {"t": 9, "p": 0.8, "y": 0}], R))
-    assert "no model: 1/2 = 50%" in r and "Bayes alone: 1/1 = 100%" in r and "taps: 1/2 = 50%" in r, r
+    assert "no model: 1/2 = 50%" in r and "memory alone: 1/1 = 100%" in r and "taps: 1/2 = 50%" in r, r
     assert "lower bound 9%" in r and "Model calls by stage: action 2" in r, r
     R2 = [{"t": 10, "cap": "route", "by": "shadow", "agree": True}] * 9 + [{"t": 10, "cap": "route", "by": "shadow", "agree": None}]
     r = "\n".join(readiness(5, [], R2))
