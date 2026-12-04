@@ -7,13 +7,17 @@ Triggers are checked by plain code (no AI, no tokens). Optional "days": "mon,tue
   "page_changed": "<url>" (30 min)   "app_opened": "<part of a window title>" (1 min)
   "screen_has": "<text in the front window, Windows OCR>" (5 min)   "lab": "down" | "up" | "<host, e.g. pve1>" (1 min)
 Actions, in this order, any mix: "digest": true (summary, no AI) | "steps": "<run_steps lines>" (no AI) |
-  "goal": "<free_task goal>" (free models) | "push": "<text>". Optional "name" titles the phone message."""
-import hashlib, html, json, os, re, threading, time, urllib.request
+  "goal": "<free_task goal>" (free models) | "push": "<text>". Optional "name" titles the phone message.
+"judge": true + "care": "<what matters to the user>": a free model reads what fired and decides:
+  important -> phone push, unsure -> REVIEW queue for the daily Claude planner, noise -> log only.
+watch("<plain English>") turns a request into a judged rule with a free model (one call per rule)."""
+import difflib, hashlib, html, json, os, re, threading, time, urllib.request
 from pathlib import Path
 import free_task as ft
 SCHED = Path("/home/jarvis/work/data/schedule.json")
 STATE = Path("/home/jarvis/work/data/autonomy_state.json")  # kept across restarts so nothing re-fires
 ALERTS = Path("/var/lib/jarvis-alerts/state.json")
+REVIEW = Path("/home/jarvis/work/data/review_queue.jsonl")  # "unsure" items, read and cleared by the Claude planner
 TOPIC, CMD, PIN = os.environ.get("NTFY_TOPIC", ""), os.environ.get("JARVIS_CMD_TOPIC", ""), os.environ.get("JARVIS_CMD_PIN", "")
 WEATHER = os.environ.get("JARVIS_WEATHER_PLACE", "")  # empty: wttr.in guesses from the lab's internet address
 EVERY = {"page_changed": 30, "app_opened": 1, "screen_has": 5, "lab": 1}  # default check interval, minutes
@@ -87,11 +91,15 @@ def fires(r, k, st, lt):
     v = str(r[kind])
     if kind == "page_changed":
         # shortcut: whole-page text hash, so pages with clocks/ads change every time; add a CSS/text filter if that bites
-        h = hashlib.sha256(page_text(v).encode()).hexdigest()
+        text = page_text(v)
+        h = hashlib.sha256(text.encode()).hexdigest()
         old, st[k] = st.get(k), h
+        before, st[k + "#x"] = st.get(k + "#x", ""), text[:20000]
         if old and old != h:
             st["changes"] = [c for c in st.get("changes", []) if c[0] > time.time() - 86400] + [[time.time(), v]]
-            return f"page changed: {v}"
+            split = lambda x: re.split(r"(?<=[.!?|])\s+", x)
+            added = [l[2:] for l in difflib.ndiff(split(before), split(text[:20000])) if l.startswith("+ ")]
+            return f"page changed: {v}\nNew on the page: " + " ".join(added)[:1500]
         return None
     now = condition(kind, v)
     if now is None:
@@ -109,6 +117,11 @@ def digest():
         out.append(f"Lab: unavailable ({str(e)[:80]})")
     day_ago = time.time() - 86400
     ch = sorted({u for t, u in load(STATE, {}).get("changes", []) if t > day_ago})
+    try:
+        n = len(REVIEW.read_text().splitlines())
+    except Exception:
+        n = 0
+    out.append(f"Waiting for Claude's review: {n}")
     out.append("Pages changed (24h): " + (", ".join(ch) if ch else "none"))
     since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(day_ago))
     try:
@@ -123,6 +136,28 @@ def digest():
     except Exception:
         out.append("Weather: unavailable")
     return "\n".join(out)
+
+
+def ask(system, user):
+    """One small JSON reply from the free models (same provider rotation and rate-limit handling as free_task)."""
+    job = {"tokens": {}, "providers": {}, "partial": {}}
+    return ft._call(list(ft.PROVIDERS), [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    time.time() + 60, job, "auto", cap=30)
+
+
+JUDGE = ("You filter notifications for one person. Given what they care about and an event, reply ONLY JSON "
+         '{"verdict": "important" | "unsure" | "noise", "say": "<one short line for their phone>"}. '
+         "important = they would want to know now. noise = clearly irrelevant (ads, timestamps, layout). "
+         "unsure = cannot tell; never guess important.")
+
+
+def judge(r, event):
+    try:
+        v = ask(JUDGE, f"They care about: {r.get('care') or r.get('name') or 'anything notable'}\nEvent: {event[:2500]}")
+        verdict = str(v.get("verdict", "unsure")).lower()
+        return (verdict if verdict in ("important", "unsure", "noise") else "unsure"), str(v.get("say", ""))[:200]
+    except Exception as e:
+        return "important", f"(judge unavailable: {str(e)[:60]})"  # never drop an alert because the free models are down
 
 
 def act(r, why):
@@ -140,9 +175,67 @@ def act(r, why):
         except Exception as e:
             out.append(f"error: {str(e)[:150]}")
         msg = "\n".join(out) or "(no actions)"
-        ft._log(f"[auto] {why} -> {msg[:200]!r}")
-        push(f"Jarvis: {r.get('name') or why}", msg)
+        title = f"Jarvis: {r.get('name') or why.splitlines()[0]}"
+        if r.get("judge"):
+            verdict, say = judge(r, f"{why}\n{msg}")
+            ft._log(f"[auto] {why.splitlines()[0]} -> judge {verdict}: {say!r}")
+            if verdict == "important":
+                push(title, f"{say}\n{why}"[:3000])
+            elif verdict == "unsure":
+                with REVIEW.open("a") as f:
+                    f.write(json.dumps({"t": time.strftime("%F %H:%M"), "rule": r.get("name"), "care": r.get("care"),
+                                        "event": why[:1500], "say": say}) + "\n")
+            return
+        ft._log(f"[auto] {why.splitlines()[0]} -> {msg[:200]!r}")
+        push(title, msg)
     threading.Thread(target=go, daemon=True).start()
+
+
+RULE = ("Turn the user's request into ONE monitoring rule. Reply ONLY JSON {\"rule\": {...}} or {\"error\": \"why\"}. "
+        "Exactly one trigger: \"at\": \"HH:MM\" (24h) | \"every\": minutes | \"page_changed\": \"https://...\" | "
+        "\"app_opened\": \"window title text\" | \"screen_has\": \"text\" | \"lab\": \"down\"|\"up\"|\"<host>\". "
+        "Optional \"days\": \"mon,tue,...\", \"every\" (minutes between checks, with a watch trigger). "
+        "Always: \"name\" (2-5 words), \"care\" (what the user wants to hear about, specific), \"judge\": true. "
+        "Only if the user asks for an action on the PC: \"goal\": \"<task>\". Never invent URLs: if a page is needed "
+        "but no URL was given, reply error.")
+TRIGGERS, ACTIONS = ("at", "every", "page_changed", "app_opened", "screen_has", "lab"), ("digest", "steps", "goal", "push")
+
+
+def check_rule(r):
+    """Validated copy of a model-written rule, or raise ValueError."""
+    if not isinstance(r, dict):
+        raise ValueError("not a rule")
+    r = {k: v for k, v in r.items() if k in TRIGGERS + ACTIONS + ("name", "care", "judge", "days")}
+    kinds = [k for k in TRIGGERS if k in r and k != "every"] or (["every"] if "every" in r else [])
+    if len(kinds) != 1:
+        raise ValueError("need exactly one trigger")
+    if "at" in r and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(r["at"])):
+        raise ValueError("bad time")
+    if "page_changed" in r and not str(r["page_changed"]).startswith(("http://", "https://")):
+        raise ValueError("page needs an http(s) URL")
+    if "every" in r:
+        r["every"] = max(1, float(r["every"]))  # never poll faster than once a minute
+    if "lab" in r:
+        r["lab"] = str(r["lab"])
+    r["name"] = str(r.get("name") or kinds[0])[:40]
+    return r
+
+
+def watch(request: str, remove: str = "") -> str:
+    rules = load(SCHED, [])
+    if remove:
+        keep = [r for r in rules if remove.lower() not in str(r.get("name", "")).lower()]
+        SCHED.write_text(json.dumps(keep, indent=1))
+        return f"removed {len(rules) - len(keep)} rule(s)"
+    if request.strip().lower() in ("", "list"):
+        return "\n".join(f"- {r.get('name', '?')}: {json.dumps({k: v for k, v in r.items() if k != 'name'})[:150]}"
+                          for r in rules) or "no rules"
+    v = ask(RULE, request[:1000])
+    if "error" in v:
+        return f"not added: {v['error']}"
+    r = check_rule(v.get("rule"))
+    SCHED.write_text(json.dumps(rules + [r], indent=1))
+    return "added: " + json.dumps(r)
 
 
 def tick(st):
@@ -204,5 +297,19 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     page_text = lambda u: re.sub(r"<[^>]+>", "", re.sub(r"(?is)<script\b.*?</script>", "", next(pages)))
     assert fires({"page_changed": "u"}, "d", st, lt) is None
     st["d#t"] = 0; assert fires({"page_changed": "u"}, "d", st, lt) is None  # only a script changed
-    st["d#t"] = 0; assert fires({"page_changed": "u"}, "d", st, lt) == "page changed: u"
+    st["d#t"] = 0; assert fires({"page_changed": "u"}, "d", st, lt).startswith("page changed: u")
+    assert check_rule({"name": "x", "page_changed": "https://a.b", "every": 0.1, "judge": True, "evil": 1}) == \
+        {"name": "x", "page_changed": "https://a.b", "every": 1, "judge": True}
+    for bad in ({"at": "25:00"}, {"page_changed": "a.b"}, {"push": "x"}, {"at": "07:00", "lab": "down"}):
+        try:
+            check_rule(bad); raise AssertionError(bad)
+        except ValueError:
+            pass
+    ask = lambda s, u: {"verdict": "maybe?"}
+    assert judge({}, "e") == ("unsure", "")
+    ask = lambda s, u: 1 / 0
+    assert judge({}, "e")[0] == "important"  # free models down: still alert
+    pages = iter(["<p>Grades. Nothing yet.</p>", "<p>Grades. Nothing yet. Final grade posted: A.</p>"])
+    st["e#t"] = 0; fires({"page_changed": "u"}, "e", st, lt)
+    st["e#t"] = 0; assert fires({"page_changed": "u"}, "e", st, lt).endswith("New on the page: Final grade posted: A.")
     print("autonomy self-check ok")

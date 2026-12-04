@@ -13,18 +13,22 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L114-126: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L129-225
 
-## autonomy.py (208 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
-- load L23-27
-- push L30-37
-- local L40-47: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
-- page_text L50-55
-- condition L58-67: True/False for app_opened/screen_has/lab, None when it could not be ch
-- fires L70-100: Why rule r fires now, else None. Watch triggers fire on the change (fa
-- digest L103-125
-- act L128-145
-- tick L148-158
-- loop L161-183
-- start L186-187
+## autonomy.py (315 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+- load L27-31
+- push L34-41
+- local L44-51: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
+- page_text L54-59
+- condition L62-71: True/False for app_opened/screen_has/lab, None when it could not be ch
+- fires L74-108: Why rule r fires now, else None. Watch triggers fire on the change (fa
+- digest L111-138
+- ask L141-145: One small JSON reply from the free models (same provider rotation and 
+- judge L154-160
+- act L163-191
+- check_rule L204-221: Validated copy of a model-written rule, or raise ValueError.
+- watch L224-238
+- tick L241-251
+- loop L254-276
+- start L279-280
 
 ## free_task.py (1110 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.
@@ -260,6 +264,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## tools/wait_for_text.py (13 lines) - 
 - wait_for_text L2-13: Wait until TEXT appears on the PC screen (local OCR, checked every ~2 
+
+## tools/watch.py (8 lines) - 
+- watch L2-8: Make Jarvis watch for something, in plain English, e.g. "tell me when 
 
 ## vm_task.py (110 lines) - vm_task: free models (Groq/Gemini) do whole jobs on the Jarvis VM with bash - zero Claude usage.
 - _key L19-20
