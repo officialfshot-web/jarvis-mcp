@@ -14,7 +14,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (497 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+## autonomy.py (528 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
 - load L37-41
 - push L47-58
 - feats L61-65: Bernoulli features: unique words (3+ letters, no stopwords) plus which
@@ -30,50 +30,58 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - judge L208-214
 - score L217-230: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
 - scorecard L233-255: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
-- act L258-298
-- check_rule L312-329: Validated copy of a model-written rule, or raise ValueError.
-- watch L332-363
-- tick L366-376
-- loop L379-433
-- start L436-437
+- readiness L258-280: How close each job is to running without free models: local share, plu
+- act L283-324
+- check_rule L338-355: Validated copy of a model-written rule, or raise ValueError.
+- watch L358-389
+- tick L392-402
+- loop L405-459
+- start L462-463
 
-## free_task.py (1113 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
-- yt_intent L50-57: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L199-205
-- _stats L208-212
-- _count L215-228: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L231-233
-- _jobs_today L236-243
-- stats_line L246-254: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _blocked L257-263
-- _post L266-270
-- _rules L276-283: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L286-306: Returns (text, cut_off, tokens_used).
-- _qwen L309-316
-- _groq_models L319-329: Configured Groq models that Groq currently serves, in preference order
-- _gemini L332-349: Returns (text, cut_off, tokens_used).
-- _gemini2 L352-354
-- _ollama L360-369: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L372-384: OpenRouter free model (OpenAI-compatible).
-- _locate L390-416: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L419-432: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L435-446: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L449-450
-- _call L453-496: Long JSON reply from the first provider that works, rotating on errors
-- _ask L499-524: Action mode: next steps from the first provider that works. Returns a 
-- _clean L527-529
-- _trim L532-534
-- _safe_path L537-542: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L545-553: {path: content} from a model reply, keeping only safe paths.
-- _tok L556-557
-- _save_job L560-574: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L583-585
-- _recipe_get L588-597
-- _recipe_put L600-607
-- _recipe_drop L613-619
-- _learned L622-627
-- _learn L630-645: After a failed job, a free model writes one short general lesson (max 
-- register L648-1083: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+## free_task.py (1236 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+- yt_intent L51-58: (command, arg) when the goal is a plain YouTube request, else None.
+- _log L200-206
+- _stats L209-213
+- _count L216-229: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L232-234
+- _jobs_today L237-244
+- stats_line L247-255: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _blocked L258-264
+- _post L267-271
+- _rules L277-284: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L287-307: Returns (text, cut_off, tokens_used).
+- _qwen L310-317
+- _groq_models L320-330: Configured Groq models that Groq currently serves, in preference order
+- _gemini L333-350: Returns (text, cut_off, tokens_used).
+- _gemini2 L353-355
+- _ollama L361-370: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L373-385: OpenRouter free model (OpenAI-compatible).
+- _locate L391-417: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L420-433: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L436-447: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L450-451
+- college L457-468: Training log for later local models: one JSON line per decision. Trimm
+- wilson_low L471-476: 95% lower bound on a success rate from k of n: a few lucky agreements 
+- _health L482-493: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
+- _sick L496-499: Over half of the last 3-10 calls failed, the latest within 10 min: try
+- _order L502-504: Healthy providers first, keeping the given preference order; sick ones
+- _step_timeout L507-512: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
+- Progress L515-535: Loop guard. Fingerprint each step as hash(front window, step, result w
+- _call L538-585: Long JSON reply from the first provider that works, rotating on errors
+- _ask L588-617: Action mode: next steps from the first provider that works. Returns a 
+- _clean L620-622
+- _trim L625-627
+- _safe_path L630-635: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L638-646: {path: content} from a model reply, keeping only safe paths.
+- _tok L649-650
+- _save_job L653-667: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L676-678
+- _recipe_get L681-690
+- _recipe_put L693-700
+- _recipe_drop L706-712
+- _learned L715-720
+- _learn L723-738: After a failed job, a free model writes one short general lesson (max 
+- register L741-1188: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
@@ -169,21 +177,23 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - focus L165-190: Returns (hwnd, note) or calls out() with a failure line.
 - main L193-226
 
-## pc/yt.py (276 lines) - YouTube control for Jarvis recipes. One headed Chromium (profile %USERPROFILE%\jarvis\yt-profile) st
-- ubol_on L26-32: Installed and enabled in the profile (its MV3 worker sleeps when idle;
-- out L35-38
-- port_open L46-49
-- ensure_browser L52-71: Installed Chrome (what channel="chrome" runs) with its own profile, la
-- yt_page L74-79
-- video L82-83
-- status L86-102
-- play L105-111
-- first_watch_link L114-130: First video link: YouTube's current markup first, then (if a redesign 
-- refresh_favorites L133-154: Find the newest 'YYYY Recap' playlist in the YouTube Music library and
-- favorites L157-171: Random song from the cached Recap list, played inside the playlist so 
-- yt_pids L174-180: PIDs of chrome.exe running on our yt-profile (never the user's main Ch
-- stop L183-202
-- main L205-270
+## pc/yt.py (325 lines) - YouTube control for Jarvis recipes. One headed Chromium (profile %USERPROFILE%\jarvis\yt-profile) st
+- ubol_on L27-33: Installed and enabled in the profile (its MV3 worker sleeps when idle;
+- out L36-45
+- spawn L48-58: Run this script again, detached and windowless, so it outlives the PC 
+- quick_favorite L61-76: Voice-speed 'favorites': pick from the cached Recap and answer at once
+- port_open L88-91
+- ensure_browser L94-113: Installed Chrome (what channel="chrome" runs) with its own profile, la
+- yt_page L116-121
+- video L124-125
+- status L128-145
+- play L148-154
+- first_watch_link L157-173: First video link: YouTube's current markup first, then (if a redesign 
+- refresh_favorites L176-202: Find the newest 'YYYY Recap' playlist in the YouTube Music library and
+- favorites L205-218: Random song from the cached Recap list, played inside the playlist so 
+- yt_pids L221-227: PIDs of chrome.exe running on our yt-profile (never the user's main Ch
+- stop L230-249
+- main L252-319
 
 ## plugins/active/lean.py (53 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L9-24

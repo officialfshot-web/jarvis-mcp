@@ -10,6 +10,7 @@ Every job (spec, files, even partial ones, tokens, result) is saved to ~/jarvis/
 Stdlib only. Keys: GROQ_API_KEY / GEMINI_API_KEY in /etc/jarvis-mcp.env.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -450,13 +451,97 @@ def _new_job() -> dict:
     return {"files": {}, "tokens": {}, "providers": {}, "partial": {}, "info": {}}
 
 
+COLLEGE = Path("/home/jarvis/work/data/college.jsonl")  # every decision: who made it (local/model), input, output
+
+
+def college(cap: str, by: str, inp: str = "", out: str = "", **extra) -> None:
+    """Training log for later local models: one JSON line per decision. Trimmed to its newer half past 2 MB."""
+    try:
+        COLLEGE.parent.mkdir(parents=True, exist_ok=True)
+        with COLLEGE.open("a") as f:
+            f.write(json.dumps({"t": round(time.time()), "cap": cap, "by": by, "in": str(inp)[:400],
+                                "out": str(out)[:400], **extra}) + "\n")
+        if COLLEGE.stat().st_size > 2_000_000:
+            L = COLLEGE.read_text().splitlines()
+            COLLEGE.write_text("\n".join(L[len(L) // 2:]) + "\n")
+    except Exception:
+        pass
+
+
+def wilson_low(k: int, n: int, z: float = 1.96) -> float:
+    """95% lower bound on a success rate from k of n: a few lucky agreements can't fake readiness."""
+    if not n:
+        return 0.0
+    a = k / n
+    return (a + z * z / (2 * n) - z * ((a * (1 - a) + z * z / (4 * n)) / n) ** 0.5) / (1 + z * z / n)
+
+
+HEALTH: dict = {}  # provider -> latency EMA m, variance v, last 10 outcomes r, last failure time tf
+
+
+def _health(name: str, ok: bool, secs: float = 0.0) -> None:
+    """Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2), a = 0.1."""
+    h = HEALTH.setdefault(name, {"m": None, "v": 0.0, "r": [], "tf": 0.0})
+    h["r"] = (h["r"] + [ok])[-10:]
+    if not ok:
+        h["tf"] = time.time()
+    elif h["m"] is None:
+        h["m"] = secs
+    else:
+        d = secs - h["m"]
+        h["m"] += 0.1 * d
+        h["v"] = 0.9 * (h["v"] + 0.1 * d * d)
+
+
+def _sick(name: str) -> bool:
+    """Over half of the last 3-10 calls failed, the latest within 10 min: try it last, not first."""
+    h = HEALTH.get(name)
+    return bool(h) and len(h["r"]) >= 3 and h["r"].count(False) / len(h["r"]) > 0.5 and time.time() - h["tf"] < 600
+
+
+def _order(names) -> list:
+    """Healthy providers first, keeping the given preference order; sick ones go last (never dropped)."""
+    return sorted(names, key=_sick)
+
+
+def _step_timeout(name: str, given: int) -> int:
+    """Short action replies: a hung provider is cut at m + 4 sigma (floor 10s) instead of the full budget."""
+    h = HEALTH.get(name)
+    if not h or h["m"] is None or len(h["r"]) < 5:
+        return given
+    return int(max(10, min(given, h["m"] + 4 * h["v"] ** 0.5 + 1)))
+
+
+class Progress:
+    """Loop guard. Fingerprint each step as hash(front window, step, result with digits blanked).
+    Stop when one fingerprint occurs 3 times, or 2 model rounds in a row bring nothing new."""
+
+    def __init__(self):
+        self.seen, self.stale, self.fresh = {}, 0, False
+
+    def step(self, where: str, step: dict, out: str):
+        body = {k: v for k, v in step.items() if k not in ("why", "reason", "note")}
+        fp = hashlib.sha1(json.dumps([where, body, re.sub(r"\d+", "#", out or "")[:400]],
+                                     sort_keys=True, default=str).encode()).hexdigest()[:12]
+        self.seen[fp] = self.seen.get(fp, 0) + 1
+        self.fresh |= self.seen[fp] == 1
+        if self.seen[fp] >= 3:
+            return f"going in circles: the same step gave the same result 3 times ({step.get('type')})"
+        return None
+
+    def round(self):
+        self.stale = 0 if self.fresh else self.stale + 1
+        self.fresh = False
+        return "going in circles: 2 rounds in a row with nothing new" if self.stale >= 2 else None
+
+
 def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
           temperature: float = 0.2, cap: int = 600) -> dict:
     """Long JSON reply from the first provider that works, rotating on errors and skipping providers near
     their daily token cap. A 429 waits Retry-After (if <= 20s) and retries that provider once. Cut-off replies
     are continued and stitched (up to 3 times). Tokens and the provider used are recorded in job."""
     errors = []
-    for name in order:
+    for name in _order(order):
         if _near_limit(name):
             errors.append(f"{name}: near daily token limit")
             continue
@@ -480,16 +565,20 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
                         continue
                     raise RuntimeError(msg) from None
                 _count(name, tokens=tok)
+                _health(name, True, time.time() - t1)
                 job["tokens"][name] = job["tokens"].get(name, 0) + tok
                 out += text
                 if not cut:
                     job["providers"][stage] = name
+                    college(stage, "model", messages[-1].get("content", ""), out, provider=name)
                     return _json(out)
                 msgs = list(messages) + [{"role": "assistant", "content": out}, {"role": "user", "content":
                         "Your reply was cut off. Continue EXACTLY where it stopped: no repetition, no preamble, "
                         "no code fences."}]
             raise RuntimeError("reply still cut off after 3 continuations")
         except Exception as e:
+            if "out of time" not in str(e):  # our deadline, not the provider's fault
+                _health(name, False)
             if out:
                 job["partial"][f"{stage}_{name}"] = out
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:130]}")
@@ -499,12 +588,14 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
 def _ask(messages: list, job: dict, timeout: int) -> list:
     """Action mode: next steps from the first provider that works. Returns a list of step dicts."""
     errors = []
-    for name in PROVIDERS:
+    for name in _order(PROVIDERS):
         if job.get(name + "_off") or _near_limit(name):
             continue
         try:
             try:
-                text, _, tok = PROVIDERS[name](messages, timeout)
+                t1 = time.time()
+                text, _, tok = PROVIDERS[name](messages, _step_timeout(name, timeout))
+                _health(name, True, time.time() - t1)
             except urllib.error.HTTPError as e:
                 _count(name, limited=e.code == 429)
                 if e.code == 429:
@@ -518,8 +609,10 @@ def _ask(messages: list, job: dict, timeout: int) -> list:
                 raise ValueError("no steps in reply")
             messages.append({"role": "assistant", "content": json.dumps({"steps": steps})})
             job["model"] = job["providers"]["action"] = name
+            college("action", "model", messages[-2].get("content", ""), json.dumps(steps), provider=name)
             return steps
         except Exception as e:
+            _health(name, False)
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:120]}")
     raise RuntimeError("; ".join(errors) or "all providers rate-limited or near their daily limit")
 
@@ -861,7 +954,7 @@ def register(mcp, pc, kill: Path):
         steps_run = 0
         SEEN.clear()
         LAST.clear()
-        key, done_steps = _rkey(goal), []
+        key, done_steps, guard = _rkey(goal), [], Progress()
 
         def _replay(saved: list) -> bool:
             for st in saved:
@@ -919,6 +1012,9 @@ def register(mcp, pc, kill: Path):
                     _log(f"[{tid}] #{steps_run} {kind} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: "
                          f"{json.dumps(step)[:200]} -> {_trim(out, 200)!r}")
                     results.append(f"step {steps_run} ({kind}) {'ok' if ok else 'FAILED'}: {_trim(out, 300)}")
+                    loop = guard.step(LAST.get("w", ""), step, out)
+                    if loop:
+                        return False, f"stopped after {steps_run} steps: {loop}"
                     if ok:
                         done_steps.append(step)
                     if not ok or kind == "locate":
@@ -945,10 +1041,16 @@ def register(mcp, pc, kill: Path):
                 ok, out = ps_heal(cmd, int(min(60, left - 5)))
                 _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: {cmd[:300]!r} -> {_trim(out, 300)!r}")
                 results.append(f"step {steps_run} ({label}) {'ok' if ok else 'FAILED'}:\n{_trim(out)}")
+                loop = guard.step(LAST.get("w", ""), {"type": label, "command": cmd}, out)
+                if loop:
+                    return False, f"stopped after {steps_run} steps: {loop}"
                 if ok:
                     done_steps.append({"type": "ps", "command": cmd})
                 if not ok:
                     break  # let the model react to the failure
+            loop = guard.round()
+            if loop:
+                return False, f"stopped after {steps_run} steps: {loop}"
             messages.append({"role": "user", "content":
                              f"Results ({steps_run}/{MAX_STEPS} steps used, {int(ACTION_SECONDS - (time.time() - t0))}s left):\n"
                              + "\n\n".join(results) + "\nNext steps, or done?"})
@@ -964,6 +1066,8 @@ def register(mcp, pc, kill: Path):
             secs = round(time.time() - t0)
             _log(f"[{jid}] END {mode} {line} ({secs}s, tokens {job['tokens']})")
             _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
+            college("job", "local" if "recipe replayed" in summary else "model", goal, line, ok=ok, mode=mode,
+                    secs=secs, tokens=sum(job["tokens"].values()))
             if not ok and mode == "action" and "kill switch" not in summary and "stopped" not in summary:
                 import threading
                 threading.Thread(target=_learn, args=(goal, summary), daemon=True).start()
@@ -1030,6 +1134,7 @@ def register(mcp, pc, kill: Path):
             ok, out = run_ps(f"& \"{WORKER}\\recipes\\yt_{yt[0]}.ps1\" '{yt[1].replace(chr(39), chr(39) * 2)}' 2>&1", 30)
             line = (out.strip().splitlines() or [""])[-1][:180]
             _log(f"[yt] {time.time() - t0:.1f}s {goal[:80]!r} -> {yt} -> {line!r}")
+            college("job", "local", goal, line, ok=not line.startswith("error"), mode="yt", secs=round(time.time() - t0))
             return f"{line} (yt {yt[0]}, no AI, {time.time() - t0:.1f}s)"
         if not BUSY.acquire(blocking=False):
             return "busy: another AI job is running; call cancel_task() to stop just that job, or check last_result() shortly"
@@ -1110,4 +1215,22 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert yt_intent("next video") == ("next", "") and yt_intent("play my youtube") == ("play_home", "")
     assert yt_intent("open youtube and summarize the first video") is None
     assert yt_intent("Play me one of my favorite songs") == ("favorites", "") and yt_intent("play my favs") == ("favorites", "")
+    g = Progress()  # loop guard: a repeat is allowed twice, the third identical step stops the job
+    assert g.step("A", {"type": "key", "keys": "f5"}, "ok 1.2s") is None and g.round() is None
+    assert g.step("A", {"type": "key", "keys": "f5", "why": "again"}, "ok 3.4s") is None and g.round() is None
+    assert "circles" in (g.step("A", {"type": "key", "keys": "f5"}, "ok 9.9s") or "")
+    g = Progress()  # alternating A,B with nothing new: 2 stale rounds stop it before the 3rd repeat
+    for _ in range(2):
+        g.step("w", {"type": "key", "keys": "a"}, "x"); g.step("w", {"type": "key", "keys": "b"}, "y"); r = g.round()
+    assert r is None and g.stale == 1
+    g.step("w", {"type": "key", "keys": "c"}, "z"); assert g.round() is None and g.stale == 0  # new step resets
+    HEALTH.clear()
+    for ok in (False, False, True):
+        _health("gemini", ok, 2.0)
+    assert _sick("gemini") and _order(["gemini", "groq", "qwen"]) == ["groq", "qwen", "gemini"]
+    for x in (1.0, 1.2, 0.9, 1.1, 1.0):
+        _health("groq", True, x)
+    assert 10 <= _step_timeout("groq", 25) <= 12 and _step_timeout("qwen", 25) == 25
+    HEALTH.clear()
+    assert wilson_low(0, 0) == 0 and abs(wilson_low(150, 150) - 0.975) < 0.01 and wilson_low(9, 10) < 0.9
     print("free_task self-check ok")

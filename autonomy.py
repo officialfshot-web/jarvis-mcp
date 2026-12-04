@@ -252,7 +252,32 @@ def scorecard(days=7, now=None, log_lines=None, taps=None):
            "Calibration (Brier, 0 perfect, 0.25 coin flip): "
            + (f"{w['brier']:.3f} over {w['taps']} taps" if w["brier"] is not None else "no taps yet")
            + (f" ({prev['brier']:.3f})" if prev["brier"] is not None else "")]
-    return "\n".join(out)
+    return "\n".join(out + readiness(now - days * 86400, taps))
+
+
+def readiness(t0, taps, rows=None):
+    """How close each job is to running without free models: local share, plus Bayes-vs-you agreement judged by
+    its 95% Wilson lower bound (about 190 straight agreements are needed to prove 98%)."""
+    if rows is None:
+        try:
+            rows = [json.loads(x) for x in ft.COLLEGE.read_text().splitlines() if x.strip()]
+        except Exception:
+            rows = []
+    rows = [r for r in rows if r.get("t", 0) >= t0]
+    pct = lambda n, d: f"{n}/{d} = {100 * n / d:.0f}%" if d else "no data"
+    share = lambda cap: pct(sum(r["by"] == "local" for r in rows if r["cap"] == cap), sum(r["cap"] == cap for r in rows))
+    fb = [x for x in taps if x["t"] >= t0]
+    agree = sum((x["p"] > 0.5) == bool(x["y"]) for x in fb)
+    calls = {}
+    for r in rows:
+        if r["by"] == "model" and r["cap"] != "job":
+            calls[r["cap"]] = calls.get(r["cap"], 0) + 1
+    return ["", "Local readiness (unplug a model when share >= 98% and agreement bound >= 98%)",
+            f"Jobs done with no model: {share('job')}",
+            f"Alert decisions by Bayes alone: {share('judge')}",
+            f"Bayes agrees with your taps: {pct(agree, len(fb))}, 95% lower bound "
+            f"{100 * ft.wilson_low(agree, len(fb)):.0f}%",
+            "Model calls by stage: " + (", ".join(f"{k} {v}" for k, v in sorted(calls.items(), key=lambda x: -x[1])) or "none")]
 
 
 def act(r, why):
@@ -282,6 +307,7 @@ def act(r, why):
                 if verdict != "unsure":  # shortcut: model verdicts teach Bayes at half weight; taps outweigh them
                     learn(f, verdict == "important", 0.5)
             ft._log(f"[auto] {why.splitlines()[0]} -> {verdict} by {by}: {say!r}")
+            ft.college("judge", "local" if by.startswith("bayes") else "model", why[:400], verdict, p=round(p, 3))
             if verdict == "important":
                 fid = hashlib.sha1(f"{time.time()}{why}".encode()).hexdigest()[:8]
                 pend = load(PENDING, {})
@@ -494,4 +520,9 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     assert "Cost per success: 1,667 free tokens (100)" in c, c  # (1200+800+0+3000)/3
     assert "Reuse rate: 1/4 = 25%" in c and "Alert precision: 1/2 = 50%" in c, c
     assert "0.325 over 2 taps" in c, c  # ((0.9-1)^2 + (0.8-0)^2) / 2
+    R = [{"t": 10, "cap": "job", "by": "local"}, {"t": 10, "cap": "job", "by": "model"}, {"t": 10, "cap": "action", "by": "model"},
+         {"t": 10, "cap": "action", "by": "model"}, {"t": 10, "cap": "judge", "by": "local"}, {"t": 1, "cap": "job", "by": "model"}]
+    r = "\n".join(readiness(5, [{"t": 9, "p": 0.9, "y": 1}, {"t": 9, "p": 0.8, "y": 0}], R))
+    assert "no model: 1/2 = 50%" in r and "Bayes alone: 1/1 = 100%" in r and "taps: 1/2 = 50%" in r, r
+    assert "lower bound 9%" in r and "Model calls by stage: action 2" in r, r
     print("autonomy self-check ok")
