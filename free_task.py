@@ -24,6 +24,7 @@ ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
 AI_SECONDS = 120  # do_task never blocks longer; a longer build keeps running and lands in last_result()
 RAW_SECONDS = 30
 BUSY = threading.Lock()  # one AI job at a time (a repeated call used to start a second copy)
+LAST: dict = {}  # "w": front window (title | url) after the last UI step; keys/typing refuse if it changed
 SEEN: dict = {}  # last locate: x, y, window title, pixel fingerprint of that spot; consumed by the next click
 FP_TOL = 22  # mean grey-level difference (0-255) of the spot allowed between locate and click
 FP = ("\ndef fp(x,y):\n im=g.screenshot(region=(max(0,x-40),max(0,y-20),80,40)).convert('L').resize((16,8))\n"
@@ -173,6 +174,7 @@ Rules:
   spot changed since the locate. One locate = one click; locate again before the next click.
 - Every UI result ends with "front window: <title>". Read it before every next step. If it is not the app/page the
   goal needs, focus the right window or open the right URL first; if you cannot get there, send done ok=false.
+  Keys and typing without "app" are refused if the front window or page changed since your last step.
   If locate says "not found", do not guess coordinates: scroll, wait, or send done ok=false.
 - Return 1-3 steps at a time. After they run you get their output (trimmed) and plan the next ones.
 - Prefer a saved recipe when one fits. Use the url step for web pages.
@@ -679,10 +681,30 @@ def register(mcp, pc, kill: Path):
         m = re.search(r"FRONT:(.*)", out)
         return m.group(1).strip() if m else "unknown"
 
+    def where() -> str:
+        """Front window title plus, for Chrome/Edge, the page URL."""
+        ok, out = pyui("import pygetwindow as w;t=str(w.getActiveWindowTitle());u=''\n"
+                       "try:\n import uiautomation as a\n e=a.ControlFromHandle(a.GetForegroundWindow())"
+                       ".EditControl(searchDepth=15,Name='Address and search bar')\n"
+                       " u=e.GetValuePattern().Value if e.Exists(0.5,0.1) else ''\nexcept Exception: pass\n"
+                       "print('FRONT:'+t+(' | '+u if u else ''))", 20)
+        m = re.search(r"FRONT:(.*)", out)
+        return m.group(1).strip() if m else "unknown"
+
     def ui(step: dict) -> tuple[bool, str]:
+        k = step.get("type")
+        # keys/typing go to whatever is in front: refuse if it is not the window+page the model last saw
+        if k == "key" or (k == "type" and not step.get("app")):
+            now = where()
+            prev = LAST.get("w")
+            if prev and now != prev:
+                LAST["w"] = now
+                return False, f"refused: front window changed since your last step (was {prev!r}); nothing typed\nfront window: {now}"
         ok, out = _ui(step)
-        if step.get("type") in ("url", "focus", "type", "key", "wait") and "front window:" not in out:
-            out = f"{out}\nfront window: {front()}"
+        if k in ("url", "focus", "type", "key", "wait", "click", "locate"):
+            LAST["w"] = where()
+            if "front window:" not in out:
+                out = f"{out}\nfront window: {LAST['w']}"
         return ok, out
 
     def _ui(step: dict) -> tuple[bool, str]:
@@ -836,6 +858,7 @@ def register(mcp, pc, kill: Path):
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
         steps_run = 0
         SEEN.clear()
+        LAST.clear()
         key, done_steps = _rkey(goal), []
 
         def _replay(saved: list) -> bool:
@@ -1027,9 +1050,9 @@ def register(mcp, pc, kill: Path):
 
 
 
-    def uia(action: str, name: str = "", text: str = "", window: str = "") -> str:
+    def uia(action: str, name: str = "", text: str = "", window: str = "", expect: str = "") -> str:
         b = [base64.b64encode(x.encode()).decode() if x else "-" for x in (name, text, window)]
-        ok, out = run_ps(f'py "$env:USERPROFILE\\jarvis\\uiclick.py" {action} {b[0]} {b[1]} {b[2]} 2>&1', 40)
+        ok, out = run_ps(f"$env:JARVIS_EXPECT='{base64.b64encode(expect.encode()).decode()}'; " + f'py "$env:USERPROFILE\\jarvis\\uiclick.py" {action} {b[0]} {b[1]} {b[2]} 2>&1', 40)
         lines = [l for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
         line = lines[-1] if lines else out.strip()
         _log(f"[uia] {action} {name[:60]!r} win={window[:40]!r} -> {line[:200]!r}")
@@ -1038,9 +1061,9 @@ def register(mcp, pc, kill: Path):
 
 
 
-    def ocr(action: str, text: str = "", window: str = "", double: bool = False) -> str:
+    def ocr(action: str, text: str = "", window: str = "", double: bool = False, expect: str = "") -> str:
         b = [base64.b64encode(x.encode()).decode() if x else "-" for x in (text, window)]
-        ok, out = run_ps(f'py "$env:USERPROFILE\\jarvis\\ocrclick.py" {action} {b[0]} {b[1]} {"double" if double else ""} 2>&1', 40)
+        ok, out = run_ps(f"$env:JARVIS_EXPECT='{base64.b64encode(expect.encode()).decode()}'; " + f'py "$env:USERPROFILE\\jarvis\\ocrclick.py" {action} {b[0]} {b[1]} {"double" if double else ""} 2>&1', 40)
         lines = [l for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
         line = lines[-1] if lines else out.strip()
         _log(f"[ocr] {action} {text[:60]!r} win={window[:40]!r} -> {line[:200]!r}")

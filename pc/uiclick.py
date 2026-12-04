@@ -1,7 +1,7 @@
 """Click / fill / list controls by their visible name with Windows UI Automation. No screenshots, no AI.
 usage: py uiclick.py click|fill|list <name_b64|-> <text_b64|-> <window_b64|->
 window = part of a window title (default: the window in front)."""
-import base64, sys, time
+import base64, ctypes, os, sys, time
 import uiautomation as auto
 
 def arg(i):
@@ -9,6 +9,7 @@ def arg(i):
     return "" if v == "-" else base64.b64decode(v).decode()
 
 ACT, NAME, TEXT, WIN = (sys.argv[1] if len(sys.argv) > 1 else "list"), arg(2), arg(3), arg(4)
+EXPECT = base64.b64decode(os.environ.get("JARVIS_EXPECT", "")).decode().strip()  # must be in title, URL or visible text
 KINDS = {"ButtonControl", "HyperlinkControl", "EditControl", "MenuItemControl", "ListItemControl",
          "CheckBoxControl", "TabItemControl", "ComboBoxControl", "RadioButtonControl", "TreeItemControl",
          "SplitButtonControl", "TextControl"}
@@ -33,6 +34,14 @@ def controls(root, budget=5.0):
             pass
     return out
 
+def url(root):
+    """Chrome/Edge address bar value, '' for other apps."""
+    try:
+        e = root.EditControl(searchDepth=15, Name="Address and search bar")
+        return e.GetValuePattern().Value if e.Exists(0.5, 0.1) else ""
+    except Exception:
+        return ""
+
 def find(root, name, want_edit=False):
     n = name.lower().strip()
     for attempt in range(3):  # Chrome builds its accessibility tree on first request
@@ -55,16 +64,20 @@ def find(root, name, want_edit=False):
 
 root = window()
 if ACT == "text":  # all visible text in the window's page/app, in reading order
-    out, t0 = [], time.time()
-    for c, _ in auto.WalkControl(root, maxDepth=80):
-        if time.time() - t0 > 8:
+    for attempt in range(5):  # Chrome builds its accessibility tree on first request
+        out, t0 = [], time.time()
+        for c, _ in auto.WalkControl(root, maxDepth=80):
+            if time.time() - t0 > 8:
+                break
+            try:
+                n = (c.Name or "").strip()
+                if n and c.ControlTypeName in ("TextControl", "ProgressBarControl", "HeaderControl") and n not in out[-3:]:
+                    out.append(n + (f" [{c.GetRangeValuePattern().Value:.0f}%]" if c.ControlTypeName == "ProgressBarControl" else ""))
+            except Exception:
+                pass
+        if len(out) > 5:
             break
-        try:
-            n = (c.Name or "").strip()
-            if n and c.ControlTypeName in ("TextControl", "ProgressBarControl", "HeaderControl") and n not in out[-3:]:
-                out.append(n + (f" [{c.GetRangeValuePattern().Value:.0f}%]" if c.ControlTypeName == "ProgressBarControl" else ""))
-        except Exception:
-            pass
+        time.sleep(1.5)
     print("ok " + " | ".join(out)[:4000])
     sys.exit()
 if ACT == "list":
@@ -75,23 +88,45 @@ if ACT == "list":
             seen.append((k, c.Name))
     print(f"ok {root.Name[:60]!r}: " + "; ".join(f"{k}: {n[:40]}" for k, n in seen[:80]))
     sys.exit()
+TITLE, URL = root.Name or "", url(root)
+WHERE = f"in {TITLE[:60]!r}" + (f" at {URL[:80]}" if URL else "")
+if EXPECT and EXPECT.lower() not in f"{TITLE} {URL}".lower() and \
+        not any(EXPECT.lower() in x.Name.lower() for x in controls(root)):
+    sys.exit(f"refused: expected {EXPECT!r}, but the window is {TITLE[:60]!r}" + (f" at {URL[:80]}" if URL else ""))
 c = find(root, NAME, want_edit=(ACT == "fill"))
 if not c:
     names = [x.Name[:30] for x in controls(root) if x.ControlTypeName != "TextControl"][:25]
-    sys.exit(f"not found: {NAME!r} in {root.Name[:50]!r}. Visible: " + "; ".join(names))
+    sys.exit(f"not found: {NAME!r} {WHERE}. Visible: " + "; ".join(names))
 kind = c.ControlTypeName.replace("Control", "")
+
+def still_there(need_front):
+    """Refuse instead of acting if the window navigated or (for mouse/keys) is no longer in front."""
+    if need_front:
+        if auto.GetForegroundWindow() != root.NativeWindowHandle:  # ALT press lifts the foreground lock (as in winctl.py)
+            for k, up in ((0x12, 0), (0xE8, 0), (0xE8, 2), (0x12, 2)):
+                ctypes.windll.user32.keybd_event(k, 0, up, 0)
+        root.SetActive()
+        time.sleep(0.2)
+        if auto.GetForegroundWindow() != root.NativeWindowHandle:
+            sys.exit(f"refused: could not bring {TITLE[:60]!r} to the front; nothing clicked or typed")
+    now = (root.Name or "", url(root))
+    if now != (TITLE, URL):
+        sys.exit(f"refused: the window changed to {now[0][:60]!r} {now[1][:80]} since the search; nothing done")
+
 if ACT == "click":
     p = c.GetPattern(auto.PatternId.InvokePattern) if kind != "Edit" else None
+    still_there(need_front=not p)
     if p:
         p.Invoke()
     else:
         c.Click(simulateMove=False)
-    print(f"ok clicked {c.Name[:60]!r} ({kind})")
+    print(f"ok clicked {c.Name[:60]!r} ({kind}) {WHERE}")
 elif ACT == "fill":
+    still_there(need_front=True)
     c.SetFocus()
     c.Click(simulateMove=False)
     auto.SetClipboardText(TEXT)
     auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.1)
-    print(f"ok filled {c.Name[:60]!r} ({kind})")
+    print(f"ok filled {c.Name[:60]!r} ({kind}) {WHERE}")
 else:
     sys.exit(f"unknown action {ACT}")

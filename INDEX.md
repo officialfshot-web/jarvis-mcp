@@ -19,43 +19,43 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L33-61
 - start L64-65
 
-## free_task.py (1084 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
-- yt_intent L47-54: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L195-201
-- _stats L204-208
-- _count L211-224: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L227-229
-- _jobs_today L232-239
-- stats_line L242-250: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _blocked L253-259
-- _post L262-266
-- _rules L272-279: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L282-302: Returns (text, cut_off, tokens_used).
-- _qwen L305-312
-- _groq_models L315-325: Configured Groq models that Groq currently serves, in preference order
-- _gemini L328-345: Returns (text, cut_off, tokens_used).
-- _gemini2 L348-350
-- _ollama L356-365: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L368-380: OpenRouter free model (OpenAI-compatible).
-- _locate L386-412: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L415-428: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L431-442: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L445-446
-- _call L449-492: Long JSON reply from the first provider that works, rotating on errors
-- _ask L495-520: Action mode: next steps from the first provider that works. Returns a 
-- _clean L523-525
-- _trim L528-530
-- _safe_path L533-538: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L541-549: {path: content} from a model reply, keeping only safe paths.
-- _tok L552-553
-- _save_job L556-570: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L579-581
-- _recipe_get L584-593
-- _recipe_put L596-603
-- _recipe_drop L609-615
-- _learned L618-623
-- _learn L626-641: After a failed job, a free model writes one short general lesson (max 
-- register L644-1055: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+## free_task.py (1107 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+- yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.
+- _log L197-203
+- _stats L206-210
+- _count L213-226: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L229-231
+- _jobs_today L234-241
+- stats_line L244-252: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _blocked L255-261
+- _post L264-268
+- _rules L274-281: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L284-304: Returns (text, cut_off, tokens_used).
+- _qwen L307-314
+- _groq_models L317-327: Configured Groq models that Groq currently serves, in preference order
+- _gemini L330-347: Returns (text, cut_off, tokens_used).
+- _gemini2 L350-352
+- _ollama L358-367: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L370-382: OpenRouter free model (OpenAI-compatible).
+- _locate L388-414: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L417-430: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L433-444: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L447-448
+- _call L451-494: Long JSON reply from the first provider that works, rotating on errors
+- _ask L497-522: Action mode: next steps from the first provider that works. Returns a 
+- _clean L525-527
+- _trim L530-532
+- _safe_path L535-540: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L543-551: {path: content} from a model reply, keeping only safe paths.
+- _tok L554-555
+- _save_job L558-572: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L581-583
+- _recipe_get L586-595
+- _recipe_put L598-605
+- _recipe_drop L611-617
+- _learned L620-625
+- _learn L628-643: After a failed job, a free model writes one short general lesson (max 
+- register L646-1078: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
@@ -117,21 +117,25 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - jobs L468-485: Background jobs started with ~/.local/bin/bgjob, running first, then n
 - jobs_route L488-489
 
-## pc/ocrclick.py (92 lines) - Read / find / click on-screen TEXT with the built-in Windows OCR (runs locally: no AI, no tokens, no
+## pc/ocrclick.py (121 lines) - Read / find / click on-screen TEXT with the built-in Windows OCR (runs locally: no AI, no tokens, no
 - arg L14-16
-- find_window L22-37
-- norm L54-55
+- find_window L23-38
+- title L49-51
+- url L53-60: Chrome/Edge address bar value, '' for other apps.
+- norm L76-77
 
 ## pc/push.py (50 lines) - Copy a file from the VM to the Lenovo through the PC agent: base64 chunks, then a hash-verified swap
 - env L15-20
 - run L23-30
 - main L33-46
 
-## pc/uiclick.py (97 lines) - Click / fill / list controls by their visible name with Windows UI Automation. No screenshots, no AI
+## pc/uiclick.py (132 lines) - Click / fill / list controls by their visible name with Windows UI Automation. No screenshots, no AI
 - arg L7-9
-- window L16-22
-- controls L24-34
-- find L36-54
+- window L17-23
+- controls L25-35
+- url L37-43: Chrome/Edge address bar value, '' for other apps.
+- find L45-63
+- still_there L102-114: Refuse instead of acting if the window navigated or (for mouse/keys) i
 
 ## pc/winctl.py (235 lines) - Window focus + paste for Jarvis, run in the user's interactive session (the PC agent lives there).
 - out L28-30
@@ -209,17 +213,17 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/claude_usage.py (17 lines) - 
 - claude_usage L2-16: the owner's Claude plan usage (current session %, weekly %, reset times, c
 
-## tools/click_screen_text.py (7 lines) - 
-- click_screen_text L2-6: Click visible TEXT anywhere on the PC screen, including inside games a
+## tools/click_screen_text.py (8 lines) - 
+- click_screen_text L2-7: Click visible TEXT anywhere on the PC screen, including inside games a
 
-## tools/click_text.py (7 lines) - 
-- click_text L2-6: Click a button, link, tab or menu item on the user's PC by its visible
+## tools/click_text.py (8 lines) - 
+- click_text L2-7: Click a button, link, tab or menu item on the user's PC by its visible
 
 ## tools/do_task.py (6 lines) - 
 - do_task L2-5: PC job on the Lenovo. raw=True or a plain PowerShell command: runs it 
 
-## tools/fill_text.py (6 lines) - 
-- fill_text L2-5: Type text into a field on the PC found by its visible name/label (e.g.
+## tools/fill_text.py (7 lines) - 
+- fill_text L2-6: Type text into a field on the PC found by its visible name/label (e.g.
 
 ## tools/focus_app.py (6 lines) - 
 - focus_app L2-5: Bring a window on the Lenovo to the front (title or program name, e.g.
