@@ -207,9 +207,90 @@ Plan meter before/after one run: 5-hour 76 → 76 %, weekly 48 → 48 % → **< 
 
 ---
 
+### 4.7 Loop guard (free_task `Progress`)
+
+Each executed step gets a fingerprint; digits are blanked so changing timings don't hide a repeat:
+
+$$
+s_t = \text{sha1}\big(\text{front window},\ \text{step without its 'why'},\ \text{result with } [0\text{-}9]+ \to \#\big)
+$$
+
+Stop when $\text{count}(s_t) = 3$, or when 2 model rounds in a row produce no new fingerprint (catches A,B,A,B loops). Live test: an impossible goal stopped after 32 s / 7 steps instead of 105 s.
+
+### 4.8 Provider health (free_task `_health`, `_order`, `_step_timeout`)
+
+Per provider, the same EMA as §4.4 with $\alpha = 0.1$ on reply latency, plus the last 10 outcomes $r$:
+
+$$
+\text{sick} \iff |r| \ge 3,\ \frac{\#\text{fail}}{|r|} > 0.5,\ \text{last failure} < 10\text{ min ago}
+$$
+
+Sick providers are tried last (never dropped). Action-step timeout $= \max(10,\ \min(\text{budget},\ m + 4\sigma + 1))$ seconds once 5+ samples exist.
+
+### 4.9 Router (localbrain `Router`)
+
+Text → char 3-grams + words, TF-IDF weighted, L2-normalised:
+
+$$
+\text{idf}(g) = \ln\frac{N+1}{\text{df}(g)+1} + 1,\qquad \cos(q,x) = \frac{q\cdot x}{\lVert q\rVert\,\lVert x\rVert}
+$$
+
+Nearest neighbour over all known command phrasings (YouTube commands, saved recipes, learned paraphrases). Act only if $\cos \ge \tau$ **and** (best − best other label) $\ge 0.15$; otherwise "ai". The bar adapts:
+
+$$
+\tau = \min\big(0.9,\ \max(0.55,\ \max_{\text{confirmed wrong}} \cos + 0.02)\big)
+$$
+
+When the router claims a goal that the regex and recipes don't handle, one tiny free-model yes/no labels it. A "yes" becomes a new neighbour (online k-NN).
+
+| Measured on 82 real past goals | |
+|---|---|
+| routed | 10, all correct |
+| false routes | 0 of 72 abstentions |
+| real commands | cos 0.61 – 1.0 |
+| highest non-command | cos 0.42 |
+
+### 4.10 Build vs action (localbrain `Mode`)
+
+Multinomial naive Bayes over goal words, with **tempered evidence** (the words in one goal are not independent, so plain NB over-counts):
+
+$$
+z = \ln\frac{N_b+1}{N_a+1} + \frac{1}{n^{0.75}} \sum_{w \in \text{goal}} \ln\frac{(c_{b,w}+1)/(T_b+|V|)}{(c_{a,w}+1)/(T_a+|V|)},\qquad p_{\text{build}} = \sigma(z)
+$$
+
+It decides only when $H(p) < 0.47$ bits (§4.2), and it can only *skip* the spec call when it says "action".
+
+| Leave-one-out, 62 real labels | plain NB | tempered $n^{0.75}$ |
+|---|---|---|
+| Brier | 0.108 | **0.040** |
+| confident errors | 6 | **1** |
+| "action" claims right | 50/51 | **53/54** |
+
+The first version, a Bernoulli variant using present words only, scored 1/48. With 1 build label against 50 action, its smoothing favoured the rare class. The exponent 0.75 was chosen on this data, one parameter.
+
+### 4.11 Takeover bar (Wilson lower bound)
+
+Shadow agreement $k$ of $n$ is judged by its 95% lower bound, not the raw rate:
+
+$$
+a_{lo} = \frac{\hat a + \frac{z^2}{2n} - z\sqrt{\frac{\hat a(1-\hat a)}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}},\qquad \hat a = \frac{k}{n},\ z = 1.96
+$$
+
+Local math takes over when $n \ge 30$ and $a_{lo} \ge 0.95$, which needs about 73 straight agreements. Unplugging a model fully needs $a_{lo} \ge 0.98$, about 190 straight agreements; 150/150 only proves 97.5%. Precision is what gets graded: the router counts only when it claims a command, and the mode picker only when it says "action".
+
+### 4.12 Instant music (pc/yt.py `quick_favorite`)
+
+Voice latency is a sum of stages; by Amdahl's law the page load (fraction $f \approx 0.6$) is the only stage worth attacking:
+
+$$
+\text{speedup} = \frac{1}{(1-f) + f/s}
+$$
+
+So the reply now goes out before the page loads. A random Recap song is picked from a weekly cache, and a detached process plays it. Measured: **0.4 s** reply instead of 7–10 s.
+
 ## 5. Why not more math
 
-Considered and skipped because they wouldn't pay for themselves at this scale: cosine recipe matching (only 2 recipes), softmax model routing (Groq clearly wins), compression / information bottleneck (all data ≈ 400 KB, disk 35 %), attention / SSMs / neural ODEs (no training data volume to justify them). Revisit when recipes > 20 or data > 1 GB.
+Considered and skipped because they wouldn't pay for themselves at this scale: SVD/PCA, Markov chains, PID control, ridge regression or perceptrons (Bayes + k-NN do the same job on this little data), softmax model routing (Groq clearly wins), compression / information bottleneck (all data ≈ 400 KB, disk 35 %), attention / SSMs / neural ODEs (no training data volume to justify them). Revisit when recipes > 20 or data > 1 GB.
 
 ## 6. Files
 
@@ -220,4 +301,6 @@ Considered and skipped because they wouldn't pay for themselves at this scale: c
 | `free_task.py`, `tools/run_steps.py` | PC automation with window/URL guard |
 | `pc/uiclick.py`, `pc/ocrclick.py` | click by UI name / OCR text, refuse on mismatch |
 | `tools/watch.py` | add/list/remove watch rules in plain English |
+| `localbrain.py` | TF-IDF router, tempered Bayes mode pick, Wilson takeover bar (`python localbrain.py` self-check) |
+| `data/college.jsonl` | every decision (local/model/shadow) — the training and grading log |
 | `deploy.sh` | test on :8799 → commit → push → restart |

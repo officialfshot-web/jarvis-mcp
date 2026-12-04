@@ -1,5 +1,5 @@
 # Jarvis handoff - where we left off (read this first)
-Updated: 2026-12-03 (voice session)
+Updated: 2026-12-04 (math + local brain session)
 
 ## Done this session
 - write_file: falls back to sudo on root-owned paths (was crashing).
@@ -38,3 +38,18 @@ Updated: 2026-12-03 (voice session)
 - autonomy.py: phone commands (ntfy topic JARVIS_CMD_TOPIC, message "<PIN> <goal>", in env file) and schedule (~/work/data/schedule.json) run PC jobs via free_task; results pushed to phone.
 
 See docs/ARCHITECTURE.md for the architecture, schematics and math.
+
+## 2026-12-04: guard, autonomy, math, local brain (read docs/ARCHITECTURE.md §4 for the equations)
+- Click guard: every PC click/keypress checks window title + URL/visible text (expect=...), refuses on mismatch.
+- Autonomy: rules in data/schedule.json (watch tool), Bayes + entropy gate + free judge, phone feedback taps,
+  EMA "getting slow" alerts, hourly scorecard (data/scorecard.txt) with a Local readiness section.
+- Music: "play me one of my favorite songs" -> yt.py quick_favorite: replies in ~0.5s from the cached 2026 Recap
+  (%USERPROFILE%\jarvis\yt-favorites.json, refreshed weekly), a detached play_fav run plays it; failure -> phone push.
+- Loop guard (free_task Progress): same step+result 3x, or 2 rounds with nothing new -> job stops.
+- Provider health (free_task _health/_order): failing providers tried last; action-step timeout m+4sigma.
+- college.jsonl: every decision logged as local/model/shadow. localbrain.py: TF-IDF router + tempered Bayes
+  build/action pick, both in SHADOW. They take over automatically when the Wilson 95% lower bound of shadow
+  agreement >= 0.95 (n >= 30). Do NOT lower that bar to make them go live sooner.
+- Router claims on goals the regex missed get a tiny free-model yes/no check; yes -> data/router_examples.json.
+- Not done: phone push on play_fav failure is untested; provider health tested only in the self-check.
+- the owner still has to: point the jarvis-daily-planner scheduled task at Documents\Jarvis Planner (Edit).

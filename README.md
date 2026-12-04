@@ -24,6 +24,8 @@
 | 🛰️ **Watches the lab** | Checks the router, both Proxmox nodes and the internet every minute, and warns *before* something gets slow. |
 | 🔔 **Proactive** | Rules in plain English ("tell me when pve2 goes down", "digest at 8am"). Fires on change, not on every tick. |
 | 🧠 **Learns what you care about** | A Bayes filter learns from 👍/👎 taps on your phone. The more you tap, the fewer model calls it makes. |
+| 🎵 **Instant music** | "Play me one of my favorite songs" answers in ~0.5 s with the song name (from your YouTube Music Recap); the music follows. |
+| 🎓 **Unplugs its own AI** | Local math runs next to the free models in shadow mode and takes over once it proves itself (95% confidence bound). |
 | 📊 **Grades itself** | An hourly scorecard covering success, cost, reuse, precision and calibration. |
 | ☀️ **Morning brief** | Optional Claude planner at 07:00 that combines lab state, mail and calendar into one email. Uses under 1% of the plan per run. |
 
@@ -109,6 +111,11 @@ The loop shrinks over time: every judge answer and every tap trains Bayes, so it
 | **Learning** | $n_{c,w}\mathrel{+}=\lambda,\ \lambda\in\{1,\ 0.5\}$ | Your taps count twice as much as the judge's answers. |
 | **Latency baseline** | $m\mathrel{+}=\alpha d,\quad v\leftarrow(1-\alpha)(v+\alpha d^2),\quad \alpha=0.05$ | Each host's normal speed and its jitter. |
 | **Slow test** | $x>m+\max(3\sigma,\ 20\text{ms},\ m)$ | Slow means 3σ out, at least 20 ms, and double normal, for 2 minutes. |
+| **Loop guard** | $s_t=\text{hash}(\text{window},\text{step},\text{result})$, stop if any $s_t$ appears 3× | Failed jobs stop in ~30 s instead of the 105 s timeout. |
+| **Provider health** | per provider $m,\sigma$ (EMA) and failure rate over last 10; timeout $=\max(10, m+4\sigma)$ s | A failing free model drops to the back of the line; a hung one is cut early. |
+| **Router** | TF-IDF (char 3-grams + words), $\cos(q,x)=\frac{q\cdot x}{\lVert q\rVert\lVert x\rVert}\ge\tau$ and gap $\ge 0.15$ | Maps "put on my favs" to a known command in <1 ms; else leaves it to the AI. $\tau$ starts at 0.55 and rises above any confirmed wrong match. |
+| **Build/action pick** | $z=\ln\frac{N_b+1}{N_a+1}+\frac{1}{n^{0.75}}\sum_w \ln\frac{P(w\mid b)}{P(w\mid a)}$ (multinomial NB, tempered) | Skips the spec model call for plain action jobs. Tempering: Brier 0.108 → 0.040, confident errors 6 → 1. |
+| **Takeover bar** | Wilson 95% lower bound $a_{lo}\ge 0.95$ over ≥30 shadow samples | Local math replaces a model only after ~73+ straight agreements on live data. |
 | **Scorecard** | $S=\tfrac{\text{ok}}{\text{runs}},\ C=\tfrac{\text{tokens}}{\text{ok}},\ R=\tfrac{\text{recipe}}{\text{runs}},\ P=\tfrac{\text{liked}}{\text{rated}},\ B=\tfrac1n\sum(p_i-y_i)^2$ | How smart it is: success, cost, reuse, precision, calibration. |
 
 > [!NOTE]
@@ -119,6 +126,29 @@ The loop shrinks over time: every judge answer and every tap trains Bayes, so it
 > **Slow warning example.** pve2 normally answers in $m = 8.76$ ms with $\sigma \approx 1$, so the warning line is $8.76 + \max(3, 20, 8.76) = 28.8$ ms. A 21 ms blip stays quiet. Two minutes at 35 ms pushes "pve2 is getting slow".
 
 Full derivations, diagrams and measured costs are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+
+---
+
+## Learning to unplug the models
+
+```mermaid
+flowchart LR
+  G[goal] --> L[local math<br/>router · Bayes]
+  G --> M[free model]
+  L -- shadow guess --> C[(college.jsonl<br/>every decision)]
+  M -- real answer --> C
+  C --> W{"Wilson low ≥ 95%?"}
+  W -- no --> M
+  W -- yes --> T[local takes over<br/>0 model calls]
+```
+
+Every decision is logged as local or model in `data/college.jsonl`. Local math guesses alongside the model and gets graded. A capability switches to local only when the 95% lower confidence bound of its agreement reaches 95%. Progress appears under **Local readiness** in the hourly scorecard.
+
+**Proof on real history** (leave-one-out, 82 past goals and 62 labels):
+- **Router:** 10/10 correct routes and 0 false routes. Real commands score cosine ≥ 0.61; look-alikes score ≤ 0.42.
+- **Build/action pick:** right 53/54 times when it says "action" (Wilson low 90%).
+
+Both stay in shadow until live data clears 95%.
 
 ---
 
@@ -139,6 +169,7 @@ flowchart LR
 
 - `click_text`, `click_screen_text` and `fill_text` take `expect="..."`, and `run_steps` takes an `expect:<text>` step.
 - `free_task` refuses to type if the front window changed since its last step.
+- The loop guard stops a job that repeats the same step with the same result 3 times.
 - The server never runs free-model code changes on itself. Fixes are restarts and rollbacks only.
 
 ---
@@ -178,7 +209,8 @@ flowchart LR
 
 ```
 server.py        MCP server (tools/ auto-loaded)
-autonomy.py      rules, triggers, Bayes, entropy gate, judge, feedback, scorecard
+autonomy.py      rules, triggers, Bayes, entropy gate, judge, feedback, scorecard + readiness
+localbrain.py    TF-IDF router, tempered Bayes build/action pick, Wilson takeover bar
 alerts.py        1-min lab checks + EMA latency
 free_task.py     PC automation loop with the window guard
 vm_task.py       VM jobs (disabled by policy)
