@@ -8,7 +8,7 @@ RECIPES = Path("/home/jarvis/work/data/vm_recipes.json")
 KILL = Path("/var/lib/jarvis/killswitch")
 MAX_STEPS, SECONDS = 15, 110
 SYS = """You do jobs on an Ubuntu VM as user 'jarvis' with passwordless sudo. Jarvis code: /opt/jarvis-mcp
-(root-owned: edit with sudo; first back up as FILE.bak-$(date +%s); check Python with python3 -m py_compile;
+(root-owned: edit with sudo; git keeps history, so no .bak copies; check Python with python3 -m py_compile;
 see /opt/jarvis-mcp/INDEX.md for where functions live; prefer small exact edits over rewriting files).
 Reply ONLY JSON: {"steps":[{"cmd":"<bash>"}],"done":false} or {"done":true,"ok":true|false,"summary":"<one short line>"}.
 ALWAYS investigate with commands (grep -n, sed -n START,ENDp) before deciding; never answer done in your first reply.

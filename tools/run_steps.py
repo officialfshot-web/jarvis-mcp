@@ -3,7 +3,9 @@ def run_steps(steps: str = "", save_as: str = "", recipe: str = "") -> str:
     """Do a whole PC flow in ONE call: no screenshots, no AI. steps = one per line:
     focus:<app> | click:<visible name> | fill:<field>=<text> | type:<text> (paste into front app) |
     key:<enter, tab, esc, ctrl+l, alt+f4...> | ocrclick:<screen text> (games) | wait:<text>[,secs] |
-    sleep:<secs> | read:<words to find>. Stops at the first failed step.
+    sleep:<secs> | read:<words to find> | expect:<text>. Stops at the first failed step.
+    expect:<text> = later steps refuse unless <text> is in the front window title or page URL
+    (click/fill/ocrclick also accept it in visible text); expect: with nothing clears it.
     save_as=<name> saves the steps for reuse; recipe=<name> replays saved steps. One short line per step."""
     import json as _j, time as _t
     from pathlib import Path as _P
@@ -31,17 +33,21 @@ def run_steps(steps: str = "", save_as: str = "", recipe: str = "") -> str:
     def ps_ok(cmd):
         ok, out = run_ps(cmd + " 2>&1", 30)
         return ("ok" if ok else "failed: " + out.strip()[-150:])
-    out = []
+    out, E = [], ""
     for i, s in enumerate(todo, 1):
         op, _, arg = s.partition(":")
         op, arg = op.strip().lower(), arg.strip()
         try:
-            if op == "focus":
+            if op == "expect":
+                E = arg; r = "ok"
+            elif op in ("type", "key") and E and E.lower() not in (w := where()).lower():
+                r = f"failed: refused: expected {E!r}, but front window is {w!r}; nothing typed"
+            elif op == "focus":
                 ok, r = winctl("focus", arg); r = r if ok else "failed: " + r
             elif op == "click":
-                r = uia("click", arg, "", "")
+                r = uia("click", arg, "", "", E)
             elif op == "fill":
-                fld, _, txt = arg.partition("="); r = uia("fill", fld.strip(), txt, "")
+                fld, _, txt = arg.partition("="); r = uia("fill", fld.strip(), txt, "", E)
             elif op == "type":
                 b = base64.b64encode(arg.encode()).decode()
                 r = ps_ok("Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b + "'))); "
@@ -51,7 +57,7 @@ def run_steps(steps: str = "", save_as: str = "", recipe: str = "") -> str:
                 r = "failed: unknown key " + arg if k is None else ps_ok(
                     "(New-Object -ComObject WScript.Shell).SendKeys('" + k.replace("'", "''") + "')")
             elif op == "ocrclick":
-                r = ocr("click", arg, "")
+                r = ocr("click", arg, "", False, E)
             elif op == "wait":
                 txt, _, secs = arg.rpartition(",")
                 if not txt or not secs.strip().isdigit():
