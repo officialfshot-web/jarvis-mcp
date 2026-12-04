@@ -13,22 +13,26 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L114-126: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L129-225
 
-## autonomy.py (342 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
-- load L28-32
-- push L35-42
-- local L45-52: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
-- page_text L55-60
-- condition L63-72: True/False for app_opened/screen_has/lab, None when it could not be ch
-- fires L75-109: Why rule r fires now, else None. Watch triggers fire on the change (fa
-- digest L112-139
-- ask L142-146: One small JSON reply from the free models (same provider rotation and 
-- judge L155-161
-- act L164-192
-- check_rule L206-223: Validated copy of a model-written rule, or raise ValueError.
-- watch L226-257
-- tick L260-270
-- loop L273-303
-- start L306-307
+## autonomy.py (429 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+- load L35-39
+- push L45-56
+- feats L59-62: Bernoulli features: unique words (3+ letters, no stopwords) plus which
+- bayes_p L65-73: P(important | features) by naive Bayes with add-one smoothing, compute
+- entropy L76-77
+- learn L80-89
+- local L92-99: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
+- page_text L102-107
+- condition L110-119: True/False for app_opened/screen_has/lab, None when it could not be ch
+- fires L122-156: Why rule r fires now, else None. Watch triggers fire on the change (fa
+- digest L159-189
+- ask L192-196: One small JSON reply from the free models (same provider rotation and 
+- judge L205-211
+- act L214-254
+- check_rule L268-285: Validated copy of a model-written rule, or raise ValueError.
+- watch L288-319
+- tick L322-332
+- loop L335-379
+- start L382-383
 
 ## free_task.py (1110 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.

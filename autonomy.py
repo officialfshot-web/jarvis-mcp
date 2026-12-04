@@ -10,14 +10,21 @@ Actions, in this order, any mix: "digest": true (summary, no AI) | "steps": "<ru
   "goal": "<free_task goal>" (free models) | "push": "<text>". Optional "name" titles the phone message.
 "judge": true + "care": "<what matters to the user>": a free model reads what fired and decides:
   important -> phone push, unsure -> REVIEW queue for the daily Claude planner, noise -> log only.
-watch("<plain English>") turns a request into a judged rule with a free model (one call per rule)."""
-import difflib, hashlib, html, json, os, re, threading, time, urllib.request
+watch("<plain English>") turns a request into a judged rule with a free model (one call per rule).
+Before the free judge, a naive-Bayes filter learned from your Useful / Not useful taps decides alone when it is
+sure (entropy < 0.47 bits, i.e. p > 0.9 or p < 0.1): 0 tokens. Taps arrive on the ntfy topic <JARVIS_CMD_TOPIC>-fb."""
+import difflib, hashlib, html, json, math, os, re, threading, time, urllib.request
 from pathlib import Path
 import free_task as ft
 SCHED = Path("/home/jarvis/work/data/schedule.json")
 STATE = Path("/home/jarvis/work/data/autonomy_state.json")  # kept across restarts so nothing re-fires
 ALERTS = Path("/var/lib/jarvis-alerts/state.json")
 OUTBOX = Path("/home/jarvis/work/data/push.txt")  # first line = title, rest = message; pushed then deleted
+PENDING = Path("/home/jarvis/work/data/feedback_pending.json")  # pushed event id -> features
+BAYES = Path("/home/jarvis/work/data/bayes.json")  # class counts + per-word counts, learned from feedback
+SURE = 0.47  # bits: below this the Bayes filter decides alone (= p above 0.9 or below 0.1)
+STOP = set("the and for with that this from your you are was were have has had will can not but all any new page "
+           "changed http https www com org net".split())
 REVIEW = Path("/home/jarvis/work/data/review_queue.jsonl")  # "unsure" items, read and cleared by the Claude planner
 TOPIC, CMD, PIN = os.environ.get("NTFY_TOPIC", ""), os.environ.get("JARVIS_CMD_TOPIC", ""), os.environ.get("JARVIS_CMD_PIN", "")
 WEATHER = os.environ.get("JARVIS_WEATHER_PLACE", "")  # empty: wttr.in guesses from the lab's internet address
@@ -32,14 +39,54 @@ def load(p, default):
         return default
 
 
-def push(title, msg):
+FB = f"{CMD}-fb" if CMD else ""  # as private as the command topic; carries only "fb_<id>_<0|1>", never commands
+
+
+def push(title, msg, fid=""):
     if not TOPIC:
         return
+    h = {"Title": title[:80]}
+    if fid and FB:
+        h["Actions"] = "; ".join(f"http, {lbl}, https://ntfy.sh/{FB}, method=POST, body=fb_{fid}_{y}, clear=true"
+                                 for lbl, y in (("Useful", 1), ("Not useful", 0)))
     try:
         urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=msg[:3000].encode(),
-                               method="POST", headers={"Title": title[:80]}), timeout=10).read()
+                               method="POST", headers=h), timeout=10).read()
     except Exception:
         pass
+
+
+def feats(r, event):
+    """Bernoulli features: unique words (3+ letters, no stopwords) plus which rule and trigger fired."""
+    words = {w for w in re.findall(r"[a-z][a-z0-9']{2,}", event.lower()) if w not in STOP}
+    return sorted(words | {f"rule:{r.get('name', '')}".lower(), "kind:" + event.split(":", 1)[0].lower()})
+
+
+def bayes_p(f, m):
+    """P(important | features) by naive Bayes with add-one smoothing, computed in log space."""
+    n = m.get("n", {})
+    lp = {}
+    for c in ("imp", "noise"):
+        nc, tot = n.get(c, 0), n.get("imp", 0) + n.get("noise", 0)
+        cnt = m.get("w", {}).get(c, {})
+        lp[c] = math.log((nc + 1) / (tot + 2)) + sum(math.log((cnt.get(w, 0) + 1) / (nc + 2)) for w in f)
+    return 1 / (1 + math.exp(lp["noise"] - lp["imp"]))
+
+
+def entropy(p):
+    return -sum(q * math.log2(q) for q in (p, 1 - p) if q > 0)
+
+
+def learn(f, y, weight=1.0):
+    m = load(BAYES, {})
+    c = "imp" if y else "noise"
+    n = m.setdefault("n", {})
+    n[c] = n.get(c, 0) + weight
+    cnt = m.setdefault("w", {}).setdefault(c, {})
+    for w in f:
+        cnt[w] = cnt.get(w, 0) + weight
+    m["taps"] = m.get("taps", 0) + (weight == 1.0)
+    BAYES.write_text(json.dumps(m))
 
 
 def local():
@@ -123,6 +170,9 @@ def digest():
     except Exception:
         n = 0
     out.append(f"Waiting for Claude's review: {n}")
+    m = load(BAYES, {})
+    out.append(f"Filter learned from {m.get('taps', 0)} taps ({m.get('n', {}).get('imp', 0):g} useful / "
+               f"{m.get('n', {}).get('noise', 0):g} noise, model labels at half weight)")
     out.append("Pages changed (24h): " + (", ".join(ch) if ch else "none"))
     since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(day_ago))
     try:
@@ -178,10 +228,22 @@ def act(r, why):
         msg = "\n".join(out) or "(no actions)"
         title = f"Jarvis: {r.get('name') or why.splitlines()[0]}"
         if r.get("judge"):
-            verdict, say = judge(r, f"{why}\n{msg}")
-            ft._log(f"[auto] {why.splitlines()[0]} -> judge {verdict}: {say!r}")
+            f = feats(r, f"{why}\n{msg}")
+            p = bayes_p(f, load(BAYES, {}))
+            if entropy(p) < SURE:
+                verdict, say, by = ("important" if p > 0.5 else "noise"), why.splitlines()[0][:200], f"bayes p={p:.2f}"
+            else:
+                verdict, say = judge(r, f"{why}\n{msg}")
+                by = f"free judge (bayes p={p:.2f} unsure)"
+                if verdict != "unsure":  # shortcut: model verdicts teach Bayes at half weight; taps outweigh them
+                    learn(f, verdict == "important", 0.5)
+            ft._log(f"[auto] {why.splitlines()[0]} -> {verdict} by {by}: {say!r}")
             if verdict == "important":
-                push(title, f"{say}\n{why}"[:3000])
+                fid = hashlib.sha1(f"{time.time()}{why}".encode()).hexdigest()[:8]
+                pend = load(PENDING, {})
+                pend[fid] = f
+                PENDING.write_text(json.dumps(dict(list(pend.items())[-200:])))
+                push(title, f"{say}\n{why}"[:3000], fid)
             elif verdict == "unsure":
                 with REVIEW.open("a") as f:
                     f.write(json.dumps({"t": time.strftime("%F %H:%M"), "rule": r.get("name"), "care": r.get("care"),
@@ -271,7 +333,7 @@ def tick(st):
 
 
 def loop():
-    since = str(int(time.time()))
+    since = fb_since = str(int(time.time()))
     st = load(STATE, {})
     while True:
         try:
@@ -285,6 +347,20 @@ def loop():
                             act({"goal": t[len(PIN) + 1:].strip()}, "phone")
                         elif t:
                             ft._log("[auto:phone] ignored message without the right PIN")
+        except Exception:
+            pass
+        try:
+            if FB:
+                with urllib.request.urlopen(f"https://ntfy.sh/{FB}/json?poll=1&since={fb_since}", timeout=15) as r:
+                    for raw in r.read().decode().splitlines():
+                        m = json.loads(raw)
+                        fb_since = m.get("id", fb_since)
+                        hit = re.fullmatch(r"fb_([0-9a-f]{8})_([01])", str(m.get("message", "")).strip())
+                        pend = load(PENDING, {})
+                        if hit and hit.group(1) in pend:
+                            learn(pend.pop(hit.group(1)), hit.group(2) == "1")
+                            PENDING.write_text(json.dumps(pend))
+                            ft._log(f"[auto] feedback {hit.group(1)}: {'useful' if hit.group(2) == '1' else 'not useful'}")
         except Exception:
             pass
         try:
@@ -339,4 +415,15 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     pages = iter(["<p>Grades. Nothing yet.</p>", "<p>Grades. Nothing yet. Final grade posted: A.</p>"])
     st["e#t"] = 0; fires({"page_changed": "u"}, "e", st, lt)
     st["e#t"] = 0; assert fires({"page_changed": "u"}, "e", st, lt).endswith("New on the page: Final grade posted: A.")
+    m = {"n": {"imp": 10, "noise": 40}, "w": {"imp": {"grade": 6, "posted": 5}, "noise": {"grade": 1, "posted": 8}}}
+    p = bayes_p(["grade", "posted"], m)
+    assert abs(p - 0.8846) < 0.001 and abs(entropy(p) - 0.516) < 0.002 and entropy(p) > SURE  # escalates
+    assert abs(entropy(0.9) - SURE) < 0.005 and bayes_p(["x"], {}) == 0.5 and entropy(0.5) == 1.0
+    BAYES = Path("/tmp/bayes_selfcheck.json"); BAYES.unlink(missing_ok=True)
+    for _ in range(20):
+        learn(["grade", "posted", "kind:page changed"], True)
+        learn(["cookie", "banner", "kind:page changed"], False)
+    m = load(BAYES, {})
+    assert bayes_p(["grade", "posted"], m) > 0.9 and bayes_p(["cookie", "banner"], m) < 0.1 and m["taps"] == 40
+    assert len(feats({"name": "Grades"}, "page changed: https://x.edu\nNew: Final grade posted")) == 6
     print("autonomy self-check ok")
