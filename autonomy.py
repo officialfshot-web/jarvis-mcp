@@ -194,7 +194,7 @@ def act(r, why):
 RULE = ("Turn the user's request into ONE monitoring rule. Reply ONLY JSON {\"rule\": {...}} or {\"error\": \"why\"}. "
         "Exactly one trigger: \"at\": \"HH:MM\" (24h) | \"every\": minutes | \"page_changed\": \"https://...\" | "
         "\"app_opened\": \"window title text\" | \"screen_has\": \"text\" | \"lab\": \"down\" (any host) | \"up\" | "
-        "a host name when the user names one: HOSTS. "
+        "one host, written like {\"lab\": \"pve2\"} (hosts: HOSTS). "
         "Optional \"days\": \"mon,tue,...\", \"every\" (minutes between checks, with a watch trigger). "
         "Always: \"name\" (2-5 words), \"care\" (what the user wants to hear about, specific), \"judge\": true. "
         "Never invent URLs: if a page is needed "
@@ -232,10 +232,20 @@ def watch(request: str, remove: str = "") -> str:
         return "\n".join(f"- {r.get('name', '?')}: {json.dumps({k: v for k, v in r.items() if k != 'name'})[:150]}"
                           for r in rules) or "no rules"
     hosts = ", ".join(load(ALERTS, {}).get("fails", {})) or "pve1, pve2, Router, Internet"
-    v = ask(RULE.replace("HOSTS", hosts), request[:1000])
-    if "error" in v:
-        return f"not added: {v['error']}"
-    r = check_rule(v.get("rule"))
+    for attempt in (1, 2):  # free models sometimes return an invalid rule: one retry, then say why
+        v = ask(RULE.replace("HOSTS", hosts), request[:1000])
+        if "error" in v:
+            return f"not added: {v['error']}"
+        raw = v.get("rule") if isinstance(v.get("rule"), dict) else {}
+        for h in hosts.split(", "):  # models sometimes write {"pve2": "down"} instead of {"lab": "pve2"}
+            if h in raw and "lab" not in raw:
+                raw.pop(h); raw["lab"] = h
+        try:
+            r = check_rule(raw)
+            break
+        except ValueError as e:
+            if attempt == 2:
+                return f"not added: the rule came back invalid ({e}); try wording it differently"
     for k in ("goal", "steps", "digest", "push"):  # watch rules only notify (judged); PC actions are added by hand
         r.pop(k, None)
     r["judge"] = True
