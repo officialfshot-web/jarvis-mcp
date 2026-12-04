@@ -59,7 +59,7 @@ def push(title, msg, fid=""):
 def feats(r, event):
     """Bernoulli features: unique words (3+ letters, no stopwords) plus which rule and trigger fired."""
     # shortcut: drops tokens with digits (ids, hashes, times); keep them if numbers ever matter (e.g. prices)
-    words = {w for w in re.findall(r"[a-z][a-z']{2,}", event.lower()) if w not in STOP}
+    words = {w for w in re.findall(r"\b[a-z][a-z']{2,}\b", event.lower()) if w not in STOP}
     return sorted(words | {f"rule:{r.get('name', '')}".lower(), "kind:" + event.split(":", 1)[0].lower()})
 
 
@@ -427,4 +427,5 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     m = load(BAYES, {})
     assert bayes_p(["grade", "posted"], m) > 0.9 and bayes_p(["cookie", "banner"], m) < 0.1 and m["taps"] == 40
     assert len(feats({"name": "Grades"}, "page changed: https://x.edu\nNew: Final grade posted")) == 6
+    assert "bce" not in feats({}, "uuid fb56bce6-0cc6 changed")  # no letter runs from inside ids
     print("autonomy self-check ok")
