@@ -13,13 +13,20 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L114-126: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L129-225
 
-## autonomy.py (65 lines) - Autonomy (PC only, never the server): phone commands via ntfy and scheduled jobs, both run through f
-- push L12-19
-- run L22-30
-- loop L33-61
-- start L64-65
+## autonomy.py (208 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+- load L23-27
+- push L30-37
+- local L40-47: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
+- page_text L50-55
+- condition L58-67: True/False for app_opened/screen_has/lab, None when it could not be ch
+- fires L70-100: Why rule r fires now, else None. Watch triggers fire on the change (fa
+- digest L103-125
+- act L128-145
+- tick L148-158
+- loop L161-183
+- start L186-187
 
-## free_task.py (1109 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1110 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.
 - _log L197-203
 - _stats L206-210
@@ -55,7 +62,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _recipe_drop L611-617
 - _learned L620-625
 - _learn L628-643: After a failed job, a free model writes one short general lesson (max 
-- register L646-1080: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- register L646-1081: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
