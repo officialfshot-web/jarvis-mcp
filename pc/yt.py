@@ -97,6 +97,7 @@ def status(page) -> str:
         title = page.evaluate("""() => { const b = document.querySelector('ytmusic-player-bar');
             const t = b && b.querySelector('.title'), a = b && b.querySelector('.byline');
             return t && t.innerText ? t.innerText + (a ? ' - ' + a.innerText.split('\\u2022')[0].trim() : '') : null; }""") or title
+        title = " ".join(title.split())
     d = f"{int(s['d']) // 60}:{int(s['d']) % 60:02d}" if s["d"] and s["d"] == s["d"] else "?"
     return (f"{'paused' if s['p'] else 'playing'}{' AD' if s['ad'] else ''} | {title[:70]} | "
             f"{int(s['t']) // 60}:{int(s['t']) % 60:02d}/{d} | vol {round(s['v'] * 100)}{' muted' if s['m'] else ''} | {ubol}")
