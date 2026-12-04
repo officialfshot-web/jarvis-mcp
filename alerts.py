@@ -7,6 +7,7 @@ Usage: alerts.py            normal check
 """
 import hashlib
 import json
+import math
 import os
 import shutil
 import socket
@@ -98,12 +99,37 @@ def open_incident(name: str, unit: str):
     shutil.chown(INCIDENTS, "jarvis", "jarvis")  # the HUD (user jarvis) updates the status
 
 
+LAT = {}  # (host, port) -> connect time in ms from this run's check
+ALPHA, WARMUP, SD, FLOOR_MS, ADOPT = 0.05, 30, 3, 20, 60  # see slow_step
+
+
 def up(host: str, port: int) -> bool:
+    t = time.perf_counter()
     try:
         with socket.create_connection((host, port), timeout=2):
+            LAT[(host, port)] = (time.perf_counter() - t) * 1000
             return True
     except OSError:
         return False
+
+
+def slow_step(b: dict, x: float) -> str:
+    """One latency sample x (ms) against the host's own moving baseline b (mean m, variance v, samples n).
+    Moving average: m += a(x - m); moving variance: v = (1 - a)(v + a(x - m)^2), a = 0.05 (about the last 20 minutes).
+    Slow = x above m + max(3 sd, 20 ms, m): well outside its usual spread, at least +20 ms and at least 2x.
+    Slow samples don't move the baseline; after 60 slow minutes in a row the new speed becomes normal.
+    Returns "slow" (2nd slow minute in a row), "normal" (recovered after an alert), "adopted", or ""."""
+    m, v, n, streak = b.get("m", x), b.get("v", 0.0), b.get("n", 0), b.get("streak", 0)
+    slow = n >= WARMUP and x > m + max(SD * math.sqrt(v), FLOOR_MS, m)
+    if slow:
+        b["streak"] = streak + 1
+        if b["streak"] >= ADOPT:
+            b.update(m=x, v=0.0, streak=0)
+            return "adopted"
+        return "slow" if b["streak"] == 2 else ""
+    d = x - m
+    b.update(m=m + ALPHA * d, v=(1 - ALPHA) * (v + ALPHA * d * d), n=n + 1, streak=0)
+    return "normal" if streak >= 2 else ""
 
 
 def dur(s: float) -> str:
@@ -220,6 +246,20 @@ def main():
         if ok and st["fails"].get(name, 0) >= 2:
             push(f"{name} is back", f"{name} is answering again.", tags="white_check_mark")
         st["fails"][name] = fails
+        x = LAT.get(HOSTS.get(name))
+        if ok and x is not None:  # getting slow, before it goes down
+            b = st.setdefault("lat", {}).setdefault(name, {})
+            usual = b.get("m", x)
+            what = slow_step(b, x)
+            if what == "slow":
+                push(f"{name} is getting slow", f"{name} answers in {x:.0f} ms, usually {usual:.0f} ms. "
+                     "Still up; this often comes before an outage.", priority="high", tags="snail")
+            elif what == "normal":
+                push(f"{name} is back to normal speed", f"Now {x:.0f} ms (usually {usual:.0f} ms).",
+                     tags="white_check_mark")
+            elif what == "adopted":
+                push(f"{name} is consistently slower", f"An hour at about {x:.0f} ms (was {usual:.0f} ms). "
+                     "Treating that as its new normal.", tags="information_source")
 
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(st))
