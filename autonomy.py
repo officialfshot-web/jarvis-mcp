@@ -58,7 +58,8 @@ def push(title, msg, fid=""):
 
 def feats(r, event):
     """Bernoulli features: unique words (3+ letters, no stopwords) plus which rule and trigger fired."""
-    words = {w for w in re.findall(r"[a-z][a-z0-9']{2,}", event.lower()) if w not in STOP}
+    # shortcut: drops tokens with digits (ids, hashes, times); keep them if numbers ever matter (e.g. prices)
+    words = {w for w in re.findall(r"[a-z][a-z']{2,}", event.lower()) if w not in STOP}
     return sorted(words | {f"rule:{r.get('name', '')}".lower(), "kind:" + event.split(":", 1)[0].lower()})
 
 
@@ -228,7 +229,7 @@ def act(r, why):
         msg = "\n".join(out) or "(no actions)"
         title = f"Jarvis: {r.get('name') or why.splitlines()[0]}"
         if r.get("judge"):
-            f = feats(r, f"{why}\n{msg}")
+            f = feats(r, why if msg == "(no actions)" else f"{why}\n{msg}")
             p = bayes_p(f, load(BAYES, {}))
             if entropy(p) < SURE:
                 verdict, say, by = ("important" if p > 0.5 else "noise"), why.splitlines()[0][:200], f"bayes p={p:.2f}"
