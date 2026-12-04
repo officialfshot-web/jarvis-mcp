@@ -7,6 +7,8 @@ Everything below runs on the lab (VM + PC). No paid model tokens are spent excep
 
 ## 1. Whole system
 
+![Whole-system schematic](schematics/1-whole-system.svg)
+
 ```mermaid
 flowchart LR
   subgraph Phone
@@ -47,6 +49,8 @@ flowchart LR
 
 ## 2. Inside the VM
 
+![VM internals schematic](schematics/2-vm-internals.svg)
+
 ```mermaid
 flowchart TB
   T1[jarvis-alerts.timer · 1 min] --> ALR[alerts.py]
@@ -75,6 +79,8 @@ flowchart TB
 PC actions (free_task, do_task, click_text, click_screen_text, run_steps) all go through the **guard**: before every click or keypress the tool reads the active window title + Chrome address bar (or OCR text) and refuses if it doesn't contain the `expect` text, or if the window changed since the last step.
 
 ## 3. Event pipeline (one event, end to end)
+
+![Event math pipeline](schematics/3-event-math-pipeline.svg)
 
 ```mermaid
 sequenceDiagram
@@ -191,6 +197,8 @@ Learned baselines at deploy: Router 1.38 ms · pve1 0.16 ms · pve2 8.76 ms · I
 First live reading: $S = 37/67 = 55\%$, $C \approx 11{,}242$ tokens/success, $R = 2/67 = 3\%$. $P$ and $B$ fill in as you tap feedback buttons.
 
 ### 4.6 Cost of the Claude planner (measured)
+
+![Planner cost schematic](schematics/4-planner-cost.svg)
 
 | Part | Tokens |
 |---|---|

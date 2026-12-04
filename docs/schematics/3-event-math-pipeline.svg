@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="560" viewBox="0 0 680 560" role="img">
+<style>
+  text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+  .th { font-size: 14px; font-weight: 600; }
+  .ts { font-size: 12px; fill: #57606a; }
+  .box { fill: #f6f8fa; stroke: #8c959f; }
+  .arr { stroke: #57606a; stroke-width: 1.5; fill: none; }
+  .c-teal rect { fill: #e3f5f1; stroke: #1a7f72; }
+  .c-teal .th { fill: #0b5d52; } .c-teal .ts { fill: #1a7f72; }
+  .c-purple rect { fill: #f1ebfc; stroke: #6f42c1; }
+  .c-purple .th { fill: #4b2a8c; } .c-purple .ts { fill: #6f42c1; }
+</style>
+<rect x="0" y="0" width="680" height="560" rx="12" fill="#ffffff"/>
+<title>Jarvis event pipeline with the math at each step</title><desc>A rule fires, its words become features, a naive Bayes filter computes the probability the event is important, an entropy gate decides whether that is certain enough, the free judge handles uncertain cases, and phone taps update the Bayes counts.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#57606a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<g class="c-teal"><rect x="40" y="30" width="200" height="64" rx="8" stroke-width="0.5"/>
+<text class="th" x="140" y="52" text-anchor="middle" dominant-baseline="central">Rule fires</text>
+<text class="ts" x="140" y="72" text-anchor="middle" dominant-baseline="central">Page, app, screen, lab</text></g>
+<rect class="box" x="260" y="30" width="380" height="64" rx="8" stroke-width="0.5"/>
+<text class="ts" x="274" y="52" dominant-baseline="central">Features f = unique whole words + rule + trigger</text>
+<text class="ts" x="274" y="72" dominant-baseline="central">Turns the event into evidence Bayes can count</text>
+<line x1="140" y1="94" x2="140" y2="118" class="arr" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="40" y="120" width="200" height="64" rx="8" stroke-width="0.5"/>
+<text class="th" x="140" y="142" text-anchor="middle" dominant-baseline="central">Bayes filter</text>
+<text class="ts" x="140" y="162" text-anchor="middle" dominant-baseline="central">0 tokens, microseconds</text></g>
+<rect class="box" x="260" y="120" width="380" height="64" rx="8" stroke-width="0.5"/>
+<text class="ts" x="274" y="142" dominant-baseline="central">z = log P(imp)/P(noise) + Σ log P(w|imp)/P(w|noise)</text>
+<text class="ts" x="274" y="162" dominant-baseline="central">p = σ(z) = 1/(1+e^−z), P(w|c) = (count+1)/(n_c+2)</text>
+<line x1="140" y1="184" x2="140" y2="208" class="arr" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="40" y="210" width="200" height="64" rx="8" stroke-width="0.5"/>
+<text class="th" x="140" y="232" text-anchor="middle" dominant-baseline="central">Entropy gate</text>
+<text class="ts" x="140" y="252" text-anchor="middle" dominant-baseline="central">Sure? Decide alone</text></g>
+<rect class="box" x="260" y="210" width="380" height="64" rx="8" stroke-width="0.5"/>
+<text class="ts" x="274" y="232" dominant-baseline="central">H(p) = −p·log₂p − (1−p)·log₂(1−p)</text>
+<text class="ts" x="274" y="252" dominant-baseline="central">H &lt; 0.47 bits ⇔ p &gt; 0.9 or p &lt; 0.1 → no model call</text>
+<line x1="140" y1="274" x2="140" y2="298" class="arr" marker-end="url(#arrow)"/>
+<g class="c-purple"><rect x="40" y="300" width="200" height="64" rx="8" stroke-width="0.5"/>
+<text class="th" x="140" y="322" text-anchor="middle" dominant-baseline="central">Free judge</text>
+<text class="ts" x="140" y="342" text-anchor="middle" dominant-baseline="central">Only when H ≥ 0.47</text></g>
+<rect class="box" x="260" y="300" width="380" height="64" rx="8" stroke-width="0.5"/>
+<text class="ts" x="274" y="322" dominant-baseline="central">≈ 550 free tokens; important, unsure or noise</text>
+<text class="ts" x="274" y="342" dominant-baseline="central">Its verdict teaches Bayes at weight 0.5</text>
+<line x1="140" y1="364" x2="140" y2="388" class="arr" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="40" y="390" width="200" height="64" rx="8" stroke-width="0.5"/>
+<text class="th" x="140" y="412" text-anchor="middle" dominant-baseline="central">Push + your tap</text>
+<text class="ts" x="140" y="432" text-anchor="middle" dominant-baseline="central">Useful / Not useful</text></g>
+<rect class="box" x="260" y="390" width="380" height="64" rx="8" stroke-width="0.5"/>
+<text class="ts" x="274" y="412" dominant-baseline="central">count(w, class) += 1 for every w in f</text>
+<text class="ts" x="274" y="432" dominant-baseline="central">↻ next event's Bayes step uses the new counts</text>
+<text class="ts" x="340" y="488" text-anchor="middle" dominant-baseline="central">Example: "grade posted" → p = 0.885, H = 0.516 bits → ask the judge</text>
+<text class="ts" x="340" y="510" text-anchor="middle" dominant-baseline="central">Cost per event = P(H ≥ 0.47) × 550 free tokens, falls as taps add up</text>
+<text class="ts" x="340" y="532" text-anchor="middle" dominant-baseline="central">Teal = local, 0 tokens · purple = free model</text>
+</svg>

@@ -31,6 +31,18 @@
 
 ---
 
+## Schematics
+
+| Whole system | Inside the VM |
+|:---:|:---:|
+| ![Whole-system schematic](docs/schematics/1-whole-system.svg) | ![VM internals schematic](docs/schematics/2-vm-internals.svg) |
+| **Event math pipeline** | **Planner cost** |
+| ![Event math pipeline](docs/schematics/3-event-math-pipeline.svg) | ![Planner cost schematic](docs/schematics/4-planner-cost.svg) |
+
+Purple = Jarvis · teal = network, hosts and free parts · gray = outside services. Live diagrams and full math are below and in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
 ## Architecture
 
 ```mermaid

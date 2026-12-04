@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="490" viewBox="0 0 680 490" role="img">
+<style>
+  text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+  .th { font-size: 14px; font-weight: 600; }
+  .ts { font-size: 12px; fill: #57606a; }
+  .box { fill: #f6f8fa; stroke: #8c959f; }
+  .arr { stroke: #57606a; stroke-width: 1.5; fill: none; }
+  .c-teal rect { fill: #e3f5f1; stroke: #1a7f72; }
+  .c-teal .th { fill: #0b5d52; } .c-teal .ts { fill: #1a7f72; }
+  .c-purple rect { fill: #f1ebfc; stroke: #6f42c1; }
+  .c-purple .th { fill: #4b2a8c; } .c-purple .ts { fill: #6f42c1; }
+</style>
+<rect x="0" y="0" width="680" height="490" rx="12" fill="#ffffff"/>
+<title>Inside the Jarvis VM</title><desc>The jarvis-mcp server holds four tool groups (VM tools, PC control, free-model jobs, autonomy); beside it run the alerts, watchdog and selftest timers, the HUD and Ollama; all share the ~/work/data folder.</desc>
+<rect x="40" y="30" width="600" height="426" rx="20" fill="none" stroke="#8c959f" stroke-width="0.5" stroke-dasharray="5 4"/>
+<text class="th" x="64" y="52" dominant-baseline="central">Jarvis VM</text>
+<g class="c-purple"><rect x="64" y="70" width="360" height="230" rx="12" stroke-width="0.5"/>
+<text class="th" x="244" y="92" text-anchor="middle" dominant-baseline="central">jarvis-mcp server (34 tools)</text></g>
+<g class="node c-teal"><rect x="82" y="110" width="155" height="76" rx="8" stroke-width="0.5"/>
+<text class="th" x="159" y="136" text-anchor="middle" dominant-baseline="central">VM tools</text>
+<text class="ts" x="159" y="158" text-anchor="middle" dominant-baseline="central">run_command, files</text></g>
+<g class="node c-teal"><rect x="251" y="110" width="155" height="76" rx="8" stroke-width="0.5"/>
+<text class="th" x="328" y="136" text-anchor="middle" dominant-baseline="central">PC control</text>
+<text class="ts" x="328" y="158" text-anchor="middle" dominant-baseline="central">Click, type, keys</text></g>
+<g class="node c-teal"><rect x="82" y="204" width="155" height="76" rx="8" stroke-width="0.5"/>
+<text class="th" x="159" y="230" text-anchor="middle" dominant-baseline="central">Free-model jobs</text>
+<text class="ts" x="159" y="252" text-anchor="middle" dominant-baseline="central">free_task, steps</text></g>
+<g class="node c-teal"><rect x="251" y="204" width="155" height="76" rx="8" stroke-width="0.5"/>
+<text class="th" x="328" y="230" text-anchor="middle" dominant-baseline="central">Autonomy</text>
+<text class="ts" x="328" y="252" text-anchor="middle" dominant-baseline="central">Rules, judge, watch</text></g>
+<g class="node"><rect class="box" x="444" y="70" width="172" height="52" rx="8" stroke-width="0.5"/>
+<text class="th" x="530" y="88" text-anchor="middle" dominant-baseline="central">Alerts</text>
+<text class="ts" x="530" y="106" text-anchor="middle" dominant-baseline="central">Every 1 min</text></g>
+<g class="node"><rect class="box" x="444" y="130" width="172" height="52" rx="8" stroke-width="0.5"/>
+<text class="th" x="530" y="148" text-anchor="middle" dominant-baseline="central">Watchdog</text>
+<text class="ts" x="530" y="166" text-anchor="middle" dominant-baseline="central">Every 5 min, rollback</text></g>
+<g class="node"><rect class="box" x="444" y="190" width="172" height="52" rx="8" stroke-width="0.5"/>
+<text class="th" x="530" y="208" text-anchor="middle" dominant-baseline="central">Selftest</text>
+<text class="ts" x="530" y="226" text-anchor="middle" dominant-baseline="central">Daily 4:00 AM</text></g>
+<g class="node"><rect class="box" x="444" y="250" width="172" height="52" rx="8" stroke-width="0.5"/>
+<text class="th" x="530" y="268" text-anchor="middle" dominant-baseline="central">HUD</text>
+<text class="ts" x="530" y="286" text-anchor="middle" dominant-baseline="central">hud.your-domain</text></g>
+<g class="node"><rect class="box" x="444" y="310" width="172" height="52" rx="8" stroke-width="0.5"/>
+<text class="th" x="530" y="328" text-anchor="middle" dominant-baseline="central">Ollama</text>
+<text class="ts" x="530" y="346" text-anchor="middle" dominant-baseline="central">Local last-resort model</text></g>
+<g class="node c-purple"><rect x="64" y="380" width="552" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="398" text-anchor="middle" dominant-baseline="central">~/work/data</text>
+<text class="ts" x="340" y="418" text-anchor="middle" dominant-baseline="central">Recipes, learned rules, schedule, review queue, logs</text></g>
+<line x1="244" y1="300" x2="244" y2="378" class="arr" marker-end="url(#arrow)"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#57606a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+</svg>
