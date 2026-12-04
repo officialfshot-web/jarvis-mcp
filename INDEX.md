@@ -90,7 +90,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _learn L802-817: After a failed job, a free model writes one short general lesson (max 
 - register L820-1278: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
-## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
+## hud.py (343 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
 - mcp_tool L50-58
 - pc L61-66
@@ -98,57 +98,59 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - system L82-94
 - probe L102-109: TCP connect time in ms, or None if unreachable.
 - lab L112-117
-- index L124-125
-- state L128-140
-- last_heal L143-146
-- feed L149-154
-- report L157-160
-- screen L163-170
-- plugin_file L176-179
-- pending_plugins L182-184
-- incidents L206-207
-- incident_action L210-225
-- plugin L228-232
-- approve L235-249
-- action L252-275
-- remote_page L282-283
-- rshot L286-296
-- remote_input L299-323
-- guarded L334-338
+- index L124-126
+- state L129-141
+- last_heal L144-147
+- feed L150-155
+- report L158-161
+- screen L164-171
+- plugin_file L177-180
+- pending_plugins L183-185
+- incidents L207-208
+- incident_action L211-226
+- plugin L229-233
+- approve L236-250
+- action L253-276
+- remote_page L283-284
+- rshot L287-297
+- remote_input L300-324
+- guarded L335-339
 
-## hud_ext.py (493 lines) - Read-only HUD extras: Jarvis service health, Home City weather, /static and /api/net (country-leve
-- service_state L55-60
-- errors_today L63-73: Count today's '===== YYYY-MM-DD ...' headers (same rule as the command
-- health L76-81
-- fetch_weather L84-90
-- fetch_weather_nws L96-109
-- fetch_weather_any L112-116
-- weather L119-129
-- health_route L132-133
-- weather_route L136-137
-- _tcp_ms L146-153
-- _pve_resources L156-169
-- lab L172-211
-- lab_route L214-215
-- log L236-237
-- global_ip L240-248: ipaddress object if text is a global unicast address (IPv4-mapped IPv6
-- _proc_addr L251-256
-- parse_proc_tcp L259-272: Remote global addresses of ESTABLISHED (01) sockets in a /proc/net/tcp
-- local_conns L275-283
-- _strip_port L286-290
-- router_conns L293-348: Destinations of LAN-originated connections from the RouterOS REST API,
-- geo_table L351-366: Lazy-load data/geoip/ipv4.bin into (starts, ends, ccs) and centroids.j
-- lookup_cc L369-378: Two-letter country code for an IPv4 address, or None (IPv6 and misses 
-- beacon L381-386
-- bearing_km L389-396
-- aggregate L399-415
-- net_snapshot L418-425
-- net L428-441: Cached snapshot. Only one caller refreshes at a time; others get the l
-- net_route L444-445
-- _proc_start L451-455
-- _tail L458-465
-- jobs L468-485: Background jobs started with ~/.local/bin/bgjob, running first, then n
-- jobs_route L488-489
+## hud_ext.py (494 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
+- service_state L56-61
+- errors_today L64-74: Count today's '===== YYYY-MM-DD ...' headers (same rule as the command
+- health L77-82
+- fetch_weather L85-91
+- fetch_weather_nws L97-110
+- fetch_weather_any L113-117
+- weather L120-130
+- health_route L133-134
+- weather_route L137-138
+- _tcp_ms L147-154
+- _pve_resources L157-170
+- lab L173-212
+- lab_route L215-216
+- log L237-238
+- global_ip L241-249: ipaddress object if text is a global unicast address (IPv4-mapped IPv6
+- _proc_addr L252-257
+- parse_proc_tcp L260-273: Remote global addresses of ESTABLISHED (01) sockets in a /proc/net/tcp
+- local_conns L276-284
+- _strip_port L287-291
+- router_conns L294-349: Destinations of LAN-originated connections from the RouterOS REST API,
+- geo_table L352-367: Lazy-load data/geoip/ipv4.bin into (starts, ends, ccs) and centroids.j
+- lookup_cc L370-379: Two-letter country code for an IPv4 address, or None (IPv6 and misses 
+- beacon L382-387
+- bearing_km L390-397
+- aggregate L400-416
+- net_snapshot L419-426
+- net L429-442: Cached snapshot. Only one caller refreshes at a time; others get the l
+- net_route L445-446
+- _proc_start L452-456
+- _tail L459-466
+- jobs L469-486: Background jobs started with ~/.local/bin/bgjob, running first, then n
+- jobs_route L489-490
+
+## local_cfg.py (22 lines) - Site-specific settings (domain, LAN hosts, owner name, home location) live in local.json next to thi
 
 ## localbrain.py (222 lines) - Local math that replaces free-model calls once it has proved itself (see free_task.dispatch / _run).
 - grams L34-36
@@ -225,37 +227,37 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (20 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (476 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
-- _path L56-58
-- _clip L61-62
-- _log_err L70-78: Append the full error to the log; return the log path for the short me
-- _tail L81-83
-- _lean_fail L86-93: Short report for a failed command: tails of stdout/stderr, full text l
-- _safe L96-117: Catch any crash in a tool and return a one-line error instead of a hug
-- _safe_tool L123-127
-- run_command L134-149: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
-- read_file L153-158: Read a text file (relative paths are inside ~/work). Reads max_lines f
-- write_file L162-173: Write (or append to) a text file, creating parent folders. Relative pa
-- list_dir L177-180: List a directory (default ~/work). Folders end with '/'.
-- _pc L190-208
-- _pc_ok L214-215
-- pc_screenshot L219-227: Take a screenshot of the user's Windows PC (primary screen). Screensho
-- pc_click L231-233: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
-- pc_type L237-239: Type text on the user's PC into whatever has focus (click the field fi
-- pc_key L243-245: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
-- pc_scroll L249-251: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
-- pc_run_powershell L255-263: Run a PowerShell command on the user's Windows PC as the logged-in use
-- _mission L272-276
-- _feed_tail L279-288
-- lab_status L292-346: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L350-354: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L358-361: List apps published at *.example.com.
-- unpublish_app L365-368: Take a published app offline (the app keeps running on the VM).
-- stop_everything L372-382: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L385-393
-- _load_plugins L417-432: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L449-454
-- guarded L457-472: Reject requests from outside Anthropic's ranges, or without the right 
+## server.py (477 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+- _path L58-60
+- _clip L63-64
+- _log_err L72-80: Append the full error to the log; return the log path for the short me
+- _tail L83-85
+- _lean_fail L88-95: Short report for a failed command: tails of stdout/stderr, full text l
+- _safe L98-119: Catch any crash in a tool and return a one-line error instead of a hug
+- _safe_tool L125-129
+- run_command L136-151: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
+- read_file L155-160: Read a text file (relative paths are inside ~/work). Reads max_lines f
+- write_file L164-175: Write (or append to) a text file, creating parent folders. Relative pa
+- list_dir L179-182: List a directory (default ~/work). Folders end with '/'.
+- _pc L192-210
+- _pc_ok L216-217
+- pc_screenshot L221-229: Take a screenshot of the user's Windows PC (primary screen). Screensho
+- pc_click L233-235: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
+- pc_type L239-241: Type text on the user's PC into whatever has focus (click the field fi
+- pc_key L245-247: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
+- pc_scroll L251-253: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
+- pc_run_powershell L257-265: Run a PowerShell command on the user's Windows PC as the logged-in use
+- _mission L274-278
+- _feed_tail L281-290
+- lab_status L294-347: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L351-355: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L359-362: List apps published at *.<domain>.
+- unpublish_app L366-369: Take a published app offline (the app keeps running on the VM).
+- stop_everything L373-383: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L386-394
+- _load_plugins L418-433: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L450-455
+- guarded L458-473: Reject requests from outside Anthropic's ranges, or without the right 
 
 ## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
@@ -264,7 +266,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - cancel_task L2-13: Stop ONLY the AI PC job running now (do_task / free_task), without the
 
 ## tools/claude_usage.py (17 lines) - 
-- claude_usage L2-16: the owner's Claude plan usage (current session %, weekly %, reset times, c
+- claude_usage L2-16: The owner's Claude plan usage (current session %, weekly %, reset time
 
 ## tools/click_screen_text.py (8 lines) - 
 - click_screen_text L2-7: Click visible TEXT anywhere on the PC screen, including inside games a

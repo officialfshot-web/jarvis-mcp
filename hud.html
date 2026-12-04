@@ -168,8 +168,8 @@ const pveDraw = name => p => { const g = chrome(p), w = p.c.width, n = L?.nodes?
 const PANELS = [
   { id: "welcome", a: 0, y: 3.5, w: 4.4, h: 1.5, draw(p) { const g = chrome(p), d = new Date();
       big(g, d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }), 52, 92, 32, "#5ac8fa", "left", 600);
-      big(g, "Welcome, the owner.", 52, 210, 104); big(g, summary().text, 52, 290, 36, "rgba(220,240,255,.7)", "left", 400); } },
-  { id: "weather", title: "Home City", a: .62, y: 2.3, w: 2.4, h: 1.5, draw(p) { const g = chrome(p);
+      big(g, "Welcome, {{OWNER}}.", 52, 210, 104); big(g, summary().text, 52, 290, 36, "rgba(220,240,255,.7)", "left", 400); } },
+  { id: "weather", title: "{{CITY}}", a: .62, y: 2.3, w: 2.4, h: 1.5, draw(p) { const g = chrome(p);
       if (!W) return big(g, "--°", 52, 250, 150);
       big(g, Math.round(W.temp_f) + "°", 52, 250, 160); big(g, W.label, 52, 320, 36, "rgba(220,240,255,.75)", "left", 400);
       big(g, `Feels ${Math.round(W.feels_f)}° · ${W.humidity}% humidity`, 52, 362, 28, "rgba(220,240,255,.5)", "left", 400); } },

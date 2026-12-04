@@ -33,9 +33,11 @@ MAX_OUT = int(os.environ.get("JARVIS_MAX_OUT", "5000"))  # chars returned per ca
 
 WORK.mkdir(parents=True, exist_ok=True)
 
+from local_cfg import DOMAIN, LAB  # noqa: E402
+
 mcp = MCPServer(
     "jarvis",
-    instructions="""You are connected to Jarvis, the user's home-lab assistant (Proxmox cluster pve1/pve2, an Ubuntu VM, their Windows PC).
+    instructions=f"""You are connected to Jarvis, the user's home-lab assistant (Proxmox cluster pve1/pve2, an Ubuntu VM, their Windows PC).
 What you can do through Jarvis:
 - VM: run any shell command (run_command, with sudo), read/write/list files. ~/work persists.
 - Jarvis's own code is /opt/jarvis-mcp (git). After editing it, run: sudo /opt/jarvis-mcp/deploy.sh "what changed"
@@ -45,9 +47,9 @@ What you can do through Jarvis:
 - Jobs on the PC: free_task(goal) hands a whole job to free models (Gemini/Groq): it builds files (pages, apps,
   scripts) and opens them in Chrome, or runs PowerShell steps. No Claude usage, returns one line; last_result()
   gives details. Prefer it over many pc_* calls.
-- Apps on the VM go live at https://<name>.example.com behind the user's login (publish_app, list_apps, unpublish_app).
+- Apps on the VM go live at https://<name>.{DOMAIN} behind the user's login (publish_app, list_apps, unpublish_app).
 - Emergency: stop_everything stops PC control and any running jobs (only the user can resume, in the HUD).
-The HUD is https://hud.example.com (PC screen, lab health, approvals). The lab self-heals and backs up
+The HUD is https://hud.{DOMAIN} (PC screen, lab health, approvals). The lab self-heals and backs up
 nightly; the user gets phone alerts.
 Be economical: keep tool output short. In voice conversations, answer briefly and say what you are doing before long actions.""",
 )
@@ -316,8 +318,7 @@ def lab_status() -> str:
         except OSError:
             return "DOWN"
 
-    hosts = {"router": ("192.168.1.1", 8291), "pve1": ("192.168.1.114", 8006),
-             "pve2": ("192.168.1.115", 8006), "internet": ("1.1.1.1", 443)}
+    hosts = LAB
     out.append("Network: " + ", ".join(f"{n} {probe(*hp)}" for n, hp in hosts.items()))
     if KILL.exists():
         out.append("PC: control off (kill switch ON)")
@@ -349,14 +350,14 @@ def lab_status() -> str:
 @mcp.tool()
 def publish_app(name: str, port: int) -> str:
     """Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, port 9000-9499) online at
-    https://<name>.example.com. Only the owner can open it: Cloudflare asks for their email login."""
+    https://<name>.<domain>. Only the owner can open it: Cloudflare asks for their email login."""
     r = subprocess.run(["sudo", "/usr/local/sbin/jarvis-publish", name, str(port)], capture_output=True, text=True)
     return (r.stdout + r.stderr).strip()
 
 
 @mcp.tool()
 def list_apps() -> str:
-    """List apps published at *.example.com."""
+    """List apps published at *.<domain>."""
     r = subprocess.run(["sudo", "/usr/local/sbin/jarvis-publish", "--list"], capture_output=True, text=True)
     return r.stdout.strip() or "(no apps published)"
 

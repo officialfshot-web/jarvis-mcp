@@ -13,12 +13,12 @@ flowchart LR
     N[ntfy app<br/>pushes + buttons]
   end
   subgraph Cloud
-    CF[Cloudflare tunnel<br/>*.example.com]
+    CF[Cloudflare tunnel<br/>*.your-domain]
     NT[ntfy.sh]
     FREE[Free models<br/>groq → qwen → gemini → openrouter]
     CL[Claude daily planner<br/>07:00, Gmail + Calendar]
   end
-  subgraph Lab["Home lab (192.168.1.0/24)"]
+  subgraph Lab["Home lab (LAN)"]
     R[Router .1]
     P1[Proxmox pve1 .114]
     P2[Proxmox pve2 .115]

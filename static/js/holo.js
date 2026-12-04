@@ -1,4 +1,4 @@
-// HUD hologram: a slowly orbiting wireframe of Home City with live network beams.
+// HUD hologram: a slowly orbiting wireframe of the home city with live network beams.
 // Same-origin only: three.js and the map come from /static, flows from /api/net.
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -428,7 +428,7 @@ async function showCard(node, refresh) {
       ["RAM", `${v.mem}% of ${v.mem_total_gb} GB`], ["Disk", `${v.disk}%`], ["Load", v.load], ["Uptime", fmtUp(v.uptime_s)]];
   } else if (node === "home") {
     const w = await fetch("/api/weather", { cache: "no-store" }).then(r => r.json()).catch(() => ({}));
-    title = "HOME BASE // Home City";
+    title = "HOME BASE // " + String(w.city || "HOME").toUpperCase();
     list = [["Weather", w.ok ? `${Math.round(w.temp_f)}°F  ${w.label}` : "unavailable"], ["Feels like", w.ok ? `${Math.round(w.feels_f)}°F` : "--"],
       ["Humidity", w.humidity != null ? `${w.humidity}%` : "--"], ...Object.entries(d.services || {}).map(([k, s]) => [k, String(s).toUpperCase()])];
   } else {

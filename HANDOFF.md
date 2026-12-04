@@ -17,7 +17,7 @@ Updated: 2026-12-04 (math + local brain session)
 - PC ocrclick.py no longer crashes when it finds a word without a box.
 
 ## Open / next
-- Cerebras key not set up yet (optional). the owner copies the key, then save it the same way as OpenRouter.
+- Cerebras key not set up yet (optional). The owner copies the key, then save it the same way as OpenRouter.
 - The Chrome accessibility flag only works after Chrome fully restarts; only 1 shortcut was patched.
 - Remote web clicking is still unreliable; prefer run_steps / click tools over free_task for websites.
 - Free models are bad at copying keys off pages: have the owner copy them himself.
@@ -52,4 +52,4 @@ See docs/ARCHITECTURE.md for the architecture, schematics and math.
   agreement >= 0.95 (n >= 30). Do NOT lower that bar to make them go live sooner.
 - Router claims on goals the regex missed get a tiny free-model yes/no check; yes -> data/router_examples.json.
 - Not done: phone push on play_fav failure is untested; provider health tested only in the self-check.
-- the owner still has to: point the jarvis-daily-planner scheduled task at Documents\Jarvis Planner (Edit).
+- The owner still has to: point the jarvis-daily-planner scheduled task at Documents\Jarvis Planner (Edit).

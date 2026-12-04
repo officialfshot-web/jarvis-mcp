@@ -8,7 +8,7 @@
 ![MCP](https://img.shields.io/badge/protocol-MCP-black)
 ![Proxmox](https://img.shields.io/badge/lab-Proxmox-E57000?logo=proxmox&logoColor=white)
 ![Cost](https://img.shields.io/badge/running%20cost-%240%20tokens-2ea44f)
-![License](https://img.shields.io/badge/license-MIT-blue)
+![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)
 
 [Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Deep dive →](docs/ARCHITECTURE.md)
 
@@ -234,4 +234,10 @@ sudo /opt/jarvis-mcp/deploy.sh "what changed"
 
 This starts a candidate server on port 8799 and runs the smoke tests. If they pass, it commits, pushes and restarts. If not, nothing changes.
 
-<div align="center"><sub>MIT · built with Claude Code</sub></div>
+## License
+
+**[PolyForm Noncommercial 1.0.0](LICENSE).** You may read, learn from, and run this for personal, research, hobby or other noncommercial purposes. **Commercial use of any kind (selling it, using it in a business, building a paid product or service on it) requires written permission from the author.** Open an issue to ask.
+
+Site-specific settings (domain, LAN addresses, location) live in `local.json`, which is never committed. Copy `local.example.json` to start.
+
+<div align="center"><sub>© 2026 officialfshot-web · PolyForm Noncommercial · built with Claude Code</sub></div>

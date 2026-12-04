@@ -1,6 +1,6 @@
 @mcp.tool()
 def claude_usage() -> str:
-    """the owner's Claude plan usage (current session %, weekly %, reset times, credits). Opens claude.ai/settings/usage
+    """The owner's Claude plan usage (current session %, weekly %, reset times, credits). Opens claude.ai/settings/usage
     in his logged-in Chrome, reads the text via UI Automation (no screenshot, no AI), then closes only that tab."""
     b = base64.b64encode(b"Claude - Google Chrome").decode()
     ps = ("Start-Process chrome -ArgumentList '--profile-directory=Default','https://claude.ai/settings/usage'; Start-Sleep 7; "

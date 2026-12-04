@@ -1,6 +1,6 @@
 """Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 
-Served on 127.0.0.1:8770. From the internet it is reached only through the Cloudflare Tunnel at hud.example.com,
+Served on 127.0.0.1:8770. From the internet it is reached only through the Cloudflare Tunnel at hud.<domain>,
 where Cloudflare Access logs the user in; every tunnelled request must carry a valid Access JWT (checked here too).
 Requests without a Cloudflare header come from the VM itself (or an SSH port-forward) and are allowed.
 """
@@ -94,8 +94,8 @@ def system() -> dict:
     }
 
 
-LAB_HOSTS = {"router": ("192.168.1.1", 8291), "pve1": ("192.168.1.114", 8006),
-             "pve2": ("192.168.1.115", 8006), "internet": ("1.1.1.1", 443)}
+from local_cfg import CITY, DOMAIN, LAB, OWNER  # noqa: E402
+LAB_HOSTS = LAB
 _lab = {"t": 0.0, "data": {}}
 
 
@@ -122,7 +122,8 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 
 
 
 async def index(req):
-    return FileResponse(HERE / "hud.html", headers={"Content-Security-Policy": CSP})
+    page = (HERE / "hud.html").read_text().replace("{{OWNER}}", OWNER).replace("{{CITY}}", CITY)
+    return Response(page, media_type="text/html", headers={"Content-Security-Policy": CSP})
 
 
 def state(req):  # sync: Starlette runs it in a thread, so the network probes don't block the loop
@@ -188,7 +189,7 @@ INCIDENTS = Path("/var/lib/jarvis-alerts/incidents.json")
 KILL = Path("/var/lib/jarvis/killswitch")
 HEALTH_CHECK = {"jarvis-mcp": "POST http://127.0.0.1:8765/mcp answers 401",
                 "jarvis-hud": "GET http://127.0.0.1:8770/api/state answers 200",
-                "cloudflared": "POST https://jarvis.example.com/mcp answers a 4xx from the Jarvis app (not 502/530)"}
+                "cloudflared": f"POST https://jarvis.{DOMAIN}/mcp answers a 4xx from the Jarvis app (not 502/530)"}
 REPAIR_GOAL = """REPAIR MISSION. Tier-1 self-healing gave up on {what} (systemd unit {unit}) after repeated restarts.
 Recent log lines:
 {log}

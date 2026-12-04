@@ -19,12 +19,12 @@ import urllib.request
 from pathlib import Path
 
 TOPIC = os.environ["NTFY_TOPIC"]
-HUD = "https://hud.example.com"
+from local_cfg import DOMAIN, LAB  # noqa: E402
+HUD = f"https://hud.{DOMAIN}"
 STATE = Path("/var/lib/jarvis-alerts/state.json")
 MISSIONS = Path("/home/jarvis/missions")
 PENDING = Path("/opt/jarvis-mcp/plugins/pending")
-HOSTS = {"Router": ("192.168.1.1", 8291), "pve1": ("192.168.1.114", 8006),
-         "pve2": ("192.168.1.115", 8006), "Internet": ("1.1.1.1", 443)}
+HOSTS = {"Router": LAB["router"], "pve1": LAB["pve1"], "pve2": LAB["pve2"], "Internet": LAB["internet"]}
 HEAL_LOG = Path("/var/lib/jarvis-alerts/heal.jsonl")
 MAX_FIXES_PER_HOUR = 3
 
@@ -43,7 +43,7 @@ def http_status(url: str, post: bool = False) -> int:
 SERVICES = {
     "Jarvis server": ("jarvis-mcp", lambda: http_status("http://127.0.0.1:8765/mcp", post=True) == 401),
     "HUD": ("jarvis-hud", lambda: http_status("http://127.0.0.1:8770/api/state") == 200),
-    "Cloudflare tunnel": ("cloudflared", lambda: 400 <= http_status("https://jarvis.example.com/mcp", post=True) < 500),
+    "Cloudflare tunnel": ("cloudflared", lambda: 400 <= http_status(f"https://jarvis.{DOMAIN}/mcp", post=True) < 500),
 }
 
 

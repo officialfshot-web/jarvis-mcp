@@ -1,4 +1,4 @@
-"""Read-only HUD extras: Jarvis service health, Home City weather, /static and /api/net (country-level flows).
+"""Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level flows).
 
 Both handlers are sync, so Starlette runs them in its threadpool; each keeps a lock and a small cache.
 Stdlib only (plus Starlette for the route objects).
@@ -31,7 +31,8 @@ SERVICES = ("jarvis-mcp", "jarvis-hud", "jarvis-alerts.timer", "cloudflared")
 ERROR_LOG = "/home/jarvis/work/logs/jarvis-errors.log"
 HEALTH_TTL = 10
 
-WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude=0.0&longitude=0.0"
+from local_cfg import C as _C, CITY, DOMAIN  # noqa: E402
+WEATHER_URL = (f"https://api.open-meteo.com/v1/forecast?latitude={_C['lat']}&longitude={_C['lon']}"
                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m"
                "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto")
 WEATHER_TTL = 600
@@ -90,11 +91,11 @@ def fetch_weather() -> dict:
             "label": WMO.get(code, "Unknown"), "updated": cur.get("time")}
 
 
-NWS_URL = "https://api.weather.gov/stations/KXXX/observations/latest"
+NWS_URL = f"https://api.weather.gov/stations/{_C['nws_station']}/observations/latest"
 
 
 def fetch_weather_nws() -> dict:
-    req = urllib.request.Request(NWS_URL, headers={"User-Agent": "jarvis-hud (example.com)", "Accept": "application/geo+json"})
+    req = urllib.request.Request(NWS_URL, headers={"User-Agent": f"jarvis-hud ({DOMAIN})", "Accept": "application/geo+json"})
     with urllib.request.urlopen(req, timeout=WEATHER_TIMEOUT) as r:
         p = json.loads(r.read())["properties"]
     c2f = lambda v: None if v is None else round(v * 9 / 5 + 32, 1)
@@ -134,11 +135,11 @@ def health_route(req):
 
 
 def weather_route(req):
-    return JSONResponse(weather())
+    return JSONResponse({**weather(), "city": CITY})
 
 
 # ---------------------------------------------------------------- /api/lab
-LAB_NODES = (("pve1", "192.168.1.114"), ("pve2", "192.168.1.115"))
+LAB_NODES = (("pve1", _C["pve1"]), ("pve2", _C["pve2"]))
 _lab = {"t": 0.0, "last": None, "cpu": None}
 _lab_lock = threading.Lock()
 
@@ -158,7 +159,7 @@ def _pve_resources():
     if not tid or not sec:
         return None
     ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-    for ip in ("192.168.1.114", "192.168.1.115"):
+    for ip in (_C["pve1"], _C["pve2"]):
         try:
             req = urllib.request.Request(f"https://{ip}:8006/api2/json/cluster/resources",
                                          headers={"Authorization": f"PVEAPIToken={tid}={sec}"})
@@ -201,7 +202,7 @@ def lab() -> dict:
                               "disk": pct(r.get("disk", 0), r.get("maxdisk")), "uptime_s": r.get("uptime"), "status": r.get("status")})
                 n["vms"] = [{"name": x.get("name"), "id": x.get("vmid"), "status": x.get("status")}
                             for x in res if x.get("type") in ("qemu", "lxc") and x.get("node") == n["name"]]
-        vm = {"name": "jarvis", "ip": "192.168.1.120", "online": True, "cpu": cpu,
+        vm = {"name": "jarvis", "ip": _C["vm"], "online": True, "cpu": cpu,
               "mem": round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1),
               "mem_total_gb": round(mem["MemTotal"] / 1048576, 1),
               "disk": round(100 * (1 - st.f_bavail / st.f_blocks), 1),
@@ -224,7 +225,7 @@ MAX_FLOWS = 12
 ROUTER_TIMEOUT = 2      # per socket operation
 ROUTER_DEADLINE = 3     # whole router request: connect, TLS, response and body
 ROUTER_MAX_BODY = 8 * 2**20
-LAN_NET = ipaddress.ip_network("192.168.1.0/24")
+LAN_NET = ipaddress.ip_network(_C["lan"])
 ROUTER_ENV = ("MIKROTIK_HOST", "MIKROTIK_USER", "MIKROTIK_PASSWORD", "MIKROTIK_CERT_SHA256")
 PROC_TCP = ("/proc/net/tcp", "/proc/net/tcp6")
 
@@ -383,7 +384,7 @@ def beacon():
         b = json.loads(MAP_FILE.read_text())["beacon"]
         return float(b["lat"]), float(b["lon"])
     except (OSError, ValueError, KeyError, TypeError):
-        return 0.0, 0.0
+        return _C.get("beacon_lat", _C["lat"]), _C.get("beacon_lon", _C["lon"])
 
 
 def bearing_km(a, b):

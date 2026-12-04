@@ -1,0 +1,13 @@
+{
+ "domain": "example.com",
+ "owner": "Alex",
+ "city": "Springfield",
+ "lat": 39.78,
+ "lon": -89.65,
+ "nws_station": "KSPI",
+ "lan": "192.168.1.0/24",
+ "router": "192.168.1.1",
+ "pve1": "192.168.1.10",
+ "pve2": "192.168.1.11",
+ "vm": "192.168.1.20"
+}

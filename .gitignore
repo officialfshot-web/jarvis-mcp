@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 venv/
 *.bak-*
+
+# personal / secret: never commit
+local.json
+.env
+*.env
+static/data/sa_map.json
