@@ -20,6 +20,8 @@ SCHED = Path("/home/jarvis/work/data/schedule.json")
 STATE = Path("/home/jarvis/work/data/autonomy_state.json")  # kept across restarts so nothing re-fires
 ALERTS = Path("/var/lib/jarvis-alerts/state.json")
 OUTBOX = Path("/home/jarvis/work/data/push.txt")  # first line = title, rest = message; pushed then deleted
+FEEDBACK = Path("/home/jarvis/work/data/feedback_log.jsonl")  # one line per tap: time, predicted p, answer y
+SCORE = Path("/home/jarvis/work/data/scorecard.txt")  # rewritten hourly; the planner reads it
 PENDING = Path("/home/jarvis/work/data/feedback_pending.json")  # pushed event id -> features
 BAYES = Path("/home/jarvis/work/data/bayes.json")  # class counts + per-word counts, learned from feedback
 SURE = 0.47  # bits: below this the Bayes filter decides alone (= p above 0.9 or below 0.1)
@@ -212,6 +214,47 @@ def judge(r, event):
         return "important", f"(judge unavailable: {str(e)[:60]})"  # never drop an alert because the free models are down
 
 
+def score(log_lines, taps, t0, t1):
+    """The five numbers for jobs/taps between t0 and t1 (epoch seconds)."""
+    a, b = (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (t0, t1))
+    ok = bad = reuse = tok = 0
+    for l in log_lines:
+        if not (a <= l[:19] < b) or " END " not in l:
+            continue
+        ok += bool(re.search(r" END (\w+ )?success", l))
+        bad += bool(re.search(r" END (\w+ )?failure", l))
+        reuse += "recipe replayed" in l
+        tok += sum(int(n) for n in re.findall(r"'\w+': (\d+)", l.rsplit("tokens", 1)[-1]))
+    fb = [x for x in taps if t0 <= x["t"] < t1]
+    return {"jobs": ok + bad, "ok": ok, "reuse": reuse, "tok": tok, "taps": len(fb),
+            "useful": sum(x["y"] for x in fb), "brier": sum((x["p"] - x["y"]) ** 2 for x in fb) / len(fb) if fb else None}
+
+
+def scorecard(days=7, now=None, log_lines=None, taps=None):
+    """Weekly scorecard: success rate, cost per success, reuse rate, alert precision, calibration (Brier)."""
+    now = now or time.time()
+    if log_lines is None:
+        try:
+            log_lines = ft.LOG.read_text(errors="replace").splitlines()
+        except Exception:
+            log_lines = []
+    if taps is None:
+        taps = [json.loads(x) for x in FEEDBACK.read_text().splitlines() if x.strip()] if FEEDBACK.exists() else []
+    w, prev = score(log_lines, taps, now - days * 86400, now), score(log_lines, taps, now - 2 * days * 86400, now - days * 86400)
+    pct = lambda n, d: f"{n}/{d} = {100 * n / d:.0f}%" if d else "no data"
+    was = lambda n, d: f" (week before: {100 * n / d:.0f}%)" if d else ""
+    out = [f"Jarvis scorecard, last {days} days (week before in brackets)",
+           f"Success rate: {pct(w['ok'], w['jobs'])}{was(prev['ok'], prev['jobs'])}",
+           "Cost per success: " + (f"{w['tok'] / w['ok']:,.0f} free tokens" if w["ok"] else "no data")
+           + (f" ({prev['tok'] / prev['ok']:,.0f})" if prev["ok"] else ""),
+           f"Reuse rate: {pct(w['reuse'], w['jobs'])}{was(prev['reuse'], prev['jobs'])}",
+           f"Alert precision: {pct(w['useful'], w['taps'])}{was(prev['useful'], prev['taps'])}",
+           "Calibration (Brier, 0 perfect, 0.25 coin flip): "
+           + (f"{w['brier']:.3f} over {w['taps']} taps" if w["brier"] is not None else "no taps yet")
+           + (f" ({prev['brier']:.3f})" if prev["brier"] is not None else "")]
+    return "\n".join(out)
+
+
 def act(r, why):
     def go():
         out = []
@@ -242,7 +285,7 @@ def act(r, why):
             if verdict == "important":
                 fid = hashlib.sha1(f"{time.time()}{why}".encode()).hexdigest()[:8]
                 pend = load(PENDING, {})
-                pend[fid] = f
+                pend[fid] = {"f": f, "p": round(p, 3)}
                 PENDING.write_text(json.dumps(dict(list(pend.items())[-200:])))
                 push(title, f"{say}\n{why}"[:3000], fid)
             elif verdict == "unsure":
@@ -359,7 +402,11 @@ def loop():
                         hit = re.fullmatch(r"fb_([0-9a-f]{8})_([01])", str(m.get("message", "")).strip())
                         pend = load(PENDING, {})
                         if hit and hit.group(1) in pend:
-                            learn(pend.pop(hit.group(1)), hit.group(2) == "1")
+                            e, y = pend.pop(hit.group(1)), int(hit.group(2))
+                            learn(e["f"] if isinstance(e, dict) else e, y == 1)
+                            if isinstance(e, dict):
+                                with FEEDBACK.open("a") as fh:
+                                    fh.write(json.dumps({"t": time.time(), "p": e["p"], "y": y}) + "\n")
                             PENDING.write_text(json.dumps(pend))
                             ft._log(f"[auto] feedback {hit.group(1)}: {'useful' if hit.group(2) == '1' else 'not useful'}")
         except Exception:
@@ -370,6 +417,12 @@ def loop():
                 OUTBOX.unlink()
                 push(t.strip() or "Jarvis", body.strip() or t)
                 ft._log(f"[auto] outbox pushed: {t[:60]!r}")
+        except Exception:
+            pass
+        try:
+            if time.time() - st.get("score#t", 0) > 3600:
+                SCORE.write_text(scorecard())
+                st["score#t"] = time.time()
         except Exception:
             pass
         try:
@@ -428,4 +481,17 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     assert bayes_p(["grade", "posted"], m) > 0.9 and bayes_p(["cookie", "banner"], m) < 0.1 and m["taps"] == 40
     assert len(feats({"name": "Grades"}, "page changed: https://x.edu\nNew: Final grade posted")) == 6
     assert "bce" not in feats({}, "uuid fb56bce6-0cc6 changed")  # no letter runs from inside ids
+    now = time.mktime((2026, 12, 14, 12, 0, 0, 0, 0, -1))
+    L = ["2026-12-10 09:00:00 [a] END action success: Opened X (5s, tokens {'groq': 1000, 'gemini': 200})",
+         "2026-12-10 10:00:00 [b] END action failure: hit the limit (9s, tokens {'groq': 800})",
+         "2026-12-11 10:00:00 [c] END action success: recipe replayed (4 steps, 0 tokens) (5s, tokens {'groq': 0})",
+         "2026-12-12 10:00:00 [d] END build success: built 1 file(s) (60s, tokens {'gemini': 3000})",
+         "2026-12-03 10:00:00 [e] END action failure: old week (1s, tokens {'groq': 50})",
+         "2026-12-03 11:00:00 [f] END action success: old week (1s, tokens {'groq': 50})"]
+    T = [{"t": now - 3600, "p": 0.9, "y": 1}, {"t": now - 7200, "p": 0.8, "y": 0}]
+    c = scorecard(now=now, log_lines=L, taps=T)
+    assert "Success rate: 3/4 = 75% (week before: 50%)" in c, c
+    assert "Cost per success: 1,667 free tokens (100)" in c, c  # (1200+800+0+3000)/3
+    assert "Reuse rate: 1/4 = 25%" in c and "Alert precision: 1/2 = 50%" in c, c
+    assert "0.325 over 2 taps" in c, c  # ((0.9-1)^2 + (0.8-0)^2) / 2
     print("autonomy self-check ok")
