@@ -721,7 +721,7 @@ def _mode_model():
     return _BRAIN["mode"]
 
 
-def _route_check(goal: str, pred: str) -> None:
+def _route_check(goal: str, pred: str, cos: float = None) -> None:
     """Router claimed a goal the regex/recipes did not: one tiny free-model yes/no labels it (precision sample);
     a yes also becomes a new router example (online k-NN)."""
     try:
@@ -730,7 +730,7 @@ def _route_check(goal: str, pred: str) -> None:
                   f'"{brain.describe(pred)}"? Reply only JSON {{"yes": true}} or {{"yes": false}}'}],
                   time.time() + 40, _new_job(), "route_check", temperature=0.0, cap=20)
         yes = d.get("yes") is True
-        college("route", "shadow", goal, pred, actual="checked", agree=yes)
+        college("route", "shadow", goal, pred, actual="checked", agree=yes, cos=cos)
         if yes:
             brain.learn_example(pred, goal)
     except Exception as e:
@@ -741,16 +741,17 @@ def _route(goal: str, yt):
     """Shadow-runs the TF-IDF router next to the regex/recipes and logs agreement. Once the 95% Wilson lower bound
     of its precision clears brain.READY it also handles YouTube commands the regex missed (no model call)."""
     try:
-        pred, cos, gap = _router().route(goal)
+        rows = _college_rows()
+        pred, cos, gap = _router().route(goal, brain.tau_from(rows))
         rk = None if yt else _recipe_key(goal)
         actual = f"yt:{yt[0]}" if yt else (f"recipe:{rk}" if rk else "ai")
         agree = None if pred == "ai" or actual == "ai" else pred == actual  # precision: only when it claims something
         college("route", "shadow", goal, pred, actual=actual, cos=cos, gap=gap, agree=agree)
         if pred != "ai" and actual == "ai":
-            if brain.shadow_ready(_college_rows(), "route")[0] and pred.startswith("yt:"):
+            if brain.shadow_ready(rows, "route")[0] and pred.startswith("yt:"):
                 _log(f"[route] local router took {goal[:80]!r} -> {pred} (cos {cos})")
                 return pred[3:], ""
-            threading.Thread(target=_route_check, args=(goal, pred), daemon=True).start()
+            threading.Thread(target=_route_check, args=(goal, pred, cos), daemon=True).start()
     except Exception as e:
         _log(f"[route] error: {e}"[:200])
     return None

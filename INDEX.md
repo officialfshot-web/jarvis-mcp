@@ -39,7 +39,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L415-469
 - start L472-473
 
-## free_task.py (1327 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1328 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L53-60: (command, arg) when the goal is a plain YouTube request, else None.
 - _log L202-208
 - _stats L211-215
@@ -82,13 +82,13 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _router L703-711
 - _mode_model L714-721
 - _route_check L724-737: Router claimed a goal the regex/recipes did not: one tiny free-model y
-- _route L740-756: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
-- _recipe_get L759-768
-- _recipe_put L771-778
-- _recipe_drop L784-790
-- _learned L793-798
-- _learn L801-816: After a failed job, a free model writes one short general lesson (max 
-- register L819-1277: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- _route L740-757: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
+- _recipe_get L760-769
+- _recipe_put L772-779
+- _recipe_drop L785-791
+- _learned L794-799
+- _learn L802-817: After a failed job, a free model writes one short general lesson (max 
+- register L820-1278: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (342 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L36-47
@@ -150,20 +150,21 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - jobs L468-485: Background jobs started with ~/.local/bin/bgjob, running first, then n
 - jobs_route L488-489
 
-## localbrain.py (209 lines) - Local math that replaces free-model calls once it has proved itself (see free_task.dispatch / _run).
+## localbrain.py (222 lines) - Local math that replaces free-model calls once it has proved itself (see free_task.dispatch / _run).
 - grams L34-36
 - Router L39-66
-- examples L69-78
-- learn_example L81-92: Online k-NN: a confirmed paraphrase becomes a new neighbour.
-- describe L95-97
-- words L104-105
-- Mode L108-131: Multinomial naive Bayes: P(w | c) = (n_cw + 1) / (N_c + |V|). (A prese
-- entropy L134-135
-- mode_pick L138-141: ("build"|"action"|"unsure", p_build).
-- labels_from_log L144-158: (goal, mode) pairs from free_task.log: START goal=... and SPEC ... mod
-- wilson_low L161-165
-- shadow_ready L168-172: (ready, agree, n) over the last 200 judged shadow rows of one capabili
-- loo L175-186: Leave-one-out on the mode picker, per true class: {class: [decided, co
+- tau_from L69-73: Data-driven bar: any confirmed wrong claim lifts the bar just above it
+- examples L76-85
+- learn_example L88-99: Online k-NN: a confirmed paraphrase becomes a new neighbour.
+- describe L102-104
+- words L111-112
+- Mode L115-141: Multinomial naive Bayes: P(w | c) = (n_cw + 1) / (N_c + |V|). (A prese
+- entropy L144-145
+- mode_pick L148-151: ("build"|"action"|"unsure", p_build).
+- labels_from_log L154-168: (goal, mode) pairs from free_task.log: START goal=... and SPEC ... mod
+- wilson_low L171-175
+- shadow_ready L178-182: (ready, agree, n) over the last 200 judged shadow rows of one capabili
+- loo L185-196: Leave-one-out on the mode picker, per true class: {class: [decided, co
 
 ## pc/ocrclick.py (121 lines) - Read / find / click on-screen TEXT with the built-in Windows OCR (runs locally: no AI, no tokens, no
 - arg L14-16

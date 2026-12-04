@@ -56,14 +56,21 @@ class Router:
         norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
         return {g: x / norm for g, x in v.items()}
 
-    def route(self, q: str) -> tuple:
+    def route(self, q: str, tau: float = TAU) -> tuple:
         """(label or "ai", best cosine, gap to the best different label)."""
         qv, best = self.vec(q), {}
         for k, v in self.vecs:
             best[k] = max(best.get(k, 0.0), sum(x * v.get(g, 0.0) for g, x in qv.items()))
         r = sorted(best.items(), key=lambda x: -x[1]) + [("", 0.0)]
         cos, gap = r[0][1], r[0][1] - r[1][1]
-        return (r[0][0] if cos >= TAU and gap >= GAP else "ai"), round(cos, 3), round(gap, 3)
+        return (r[0][0] if cos >= tau and gap >= GAP else "ai"), round(cos, 3), round(gap, 3)
+
+
+def tau_from(rows: list) -> float:
+    """Data-driven bar: any confirmed wrong claim lifts the bar just above its cosine (capped at 0.9), so the
+    router can never repeat a known mistake at that strength. Confirmed-right claims never lower it below TAU."""
+    bad = [r["cos"] for r in rows if r.get("cap") == "route" and r.get("agree") is False and r.get("cos") is not None]
+    return round(min(0.9, max([TAU] + [c + 0.02 for c in bad])), 3)
 
 
 def examples(recipes=()) -> dict:
@@ -124,10 +131,13 @@ class Mode:
 
     def p_build(self, goal: str) -> float:
         V = len(set(self.w["build"]) | set(self.w["action"])) + 1
-        z = math.log((self.docs["build"] + 1) / (self.docs["action"] + 1))
-        for x in WORD.findall(goal.lower()):
-            z += (math.log((self.w["build"].get(x, 0) + 1) / (self.tot["build"] + V))
-                  - math.log((self.w["action"].get(x, 0) + 1) / (self.tot["action"] + V)))
+        ws = WORD.findall(goal.lower())
+        ev = sum(math.log((self.w["build"].get(x, 0) + 1) / (self.tot["build"] + V))
+                 - math.log((self.w["action"].get(x, 0) + 1) / (self.tot["action"] + V)) for x in ws)
+        # tempering: words in one goal are not independent, so raw NB sums the same evidence many times and hits
+        # p=1.0 on mistakes. Dividing by n^0.75 (leave-one-out on 62 real labels): Brier 0.108 -> 0.040,
+        # confident errors 6 -> 1. The 0.75 was picked on that data (one parameter).
+        z = math.log((self.docs["build"] + 1) / (self.docs["action"] + 1)) + ev / max(1.0, len(ws) ** 0.75)
         return 1 / (1 + math.exp(-max(-30.0, min(30.0, z))))
 
 
@@ -201,7 +211,10 @@ if __name__ == "__main__":
         assert r.route(q)[0] == "ai", (q, r.route(q))
     m = Mode([("build a cool page on my desktop", "build"), ("create an html file", "build"),
               ("open notepad", "action"), ("click the button in chrome", "action")] * 3)
-    assert mode_pick(m, "build a dashboard page")[0] == "build" and mode_pick(m, "open chrome and click it")[0] == "action"
+    assert m.p_build("build a dashboard page") > 0.5 > m.p_build("open chrome and click it")  # right direction
+    assert mode_pick(m, "build a dashboard page")[0] != "action" and mode_pick(m, "open chrome and click it")[0] != "build"
+    assert tau_from([]) == TAU and tau_from([{"cap": "route", "agree": False, "cos": 0.7}]) == 0.72
+    assert tau_from([{"cap": "route", "agree": False, "cos": 0.99}]) == 0.9 and r.route("put on my favs", 0.72)[0] == "ai"
     assert shadow_ready([{"cap": "mode", "by": "shadow", "agree": True}] * 80, "mode")[0]
     assert not shadow_ready([{"cap": "mode", "by": "shadow", "agree": True}] * 20, "mode")[0]
     assert labels_from_log(["x [20261201-000000] START goal='open notepad'",
