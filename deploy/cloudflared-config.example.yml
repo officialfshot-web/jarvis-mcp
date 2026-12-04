@@ -1,0 +1,11 @@
+# /etc/cloudflared/config.yml  (create the tunnel first: cloudflared tunnel create jarvis)
+tunnel: <tunnel-id>
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: jarvis.your-domain        # MCP endpoint Claude connects to (token-protected)
+    service: http://127.0.0.1:8765
+  - hostname: hud.your-domain           # HUD: put Cloudflare Access (login) in front of it
+    service: http://127.0.0.1:8770
+  - hostname: "*.your-domain"           # apps published with publish_app (also behind Access)
+    service: http://127.0.0.1:8780
+  - service: http_status:404

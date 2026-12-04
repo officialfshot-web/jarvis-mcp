@@ -1,0 +1,8 @@
+# Windows PC side: py -m pip install -r pc/requirements.txt  then  py -m playwright install chromium (optional)
+uiautomation==2.0.29
+winocr==0.0.15
+mss==10.2.0
+pillow==13.0.0
+PyGetWindow==0.0.9
+PyAutoGUI==0.9.54
+playwright==1.65.3

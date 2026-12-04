@@ -1,0 +1,7 @@
+[Unit]
+Description=Jarvis phone alerts check
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/jarvis-mcp.env
+ExecStart=/opt/jarvis-mcp/venv/bin/python /opt/jarvis-mcp/alerts.py

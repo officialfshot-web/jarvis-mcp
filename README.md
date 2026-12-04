@@ -10,7 +10,7 @@
 ![Cost](https://img.shields.io/badge/running%20cost-%240%20tokens-2ea44f)
 ![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)
 
-[Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Deep dive →](docs/ARCHITECTURE.md)
+[Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Setup](#setup) · [Deep dive →](docs/ARCHITECTURE.md)
 
 </div>
 
@@ -237,6 +237,14 @@ INDEX.md         auto-generated function index
 </details>
 
 ---
+
+## Setup
+
+Two halves: a **Linux VM** (MCP server, HUD, alerts, local math) and a **Windows PC** (a small agent reached over an SSH tunnel). Full steps with a check after each one are in **[SETUP.md](SETUP.md)**.
+
+**Easiest:** open Claude Code or Codex in a clone of this repo and paste the prompt from SETUP.md ("📋 Copy this prompt"). It does the install, asks you for every key and setting, and verifies each step.
+
+You'll need a domain on Cloudflare (free plan is fine), a free [Groq](https://console.groq.com) key (Gemini and OpenRouter are optional backups), and the [ntfy](https://ntfy.sh) app for phone alerts.
 
 ## Deploy
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Jarvis phone alerts every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

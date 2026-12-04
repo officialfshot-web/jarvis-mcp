@@ -1,0 +1,8 @@
+[Unit]
+Description=Jarvis selftest
+
+[Service]
+Type=oneshot
+User=jarvis
+EnvironmentFile=/etc/jarvis-mcp.env
+ExecStart=/opt/jarvis-mcp/venv/bin/python /opt/jarvis-mcp/selftest.py

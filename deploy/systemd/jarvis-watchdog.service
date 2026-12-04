@@ -1,0 +1,6 @@
+[Unit]
+Description=Jarvis watchdog
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jarvis-mcp/watchdog.sh

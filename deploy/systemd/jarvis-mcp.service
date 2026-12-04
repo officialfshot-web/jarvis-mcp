@@ -1,0 +1,17 @@
+[Unit]
+Description=Jarvis MCP server (shell + file tools)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=jarvis
+WorkingDirectory=/home/jarvis/work
+EnvironmentFile=/etc/jarvis-mcp.env
+ExecStart=/opt/jarvis-mcp/venv/bin/python /opt/jarvis-mcp/server.py
+Restart=always
+RestartSec=3
+# uvicorn waits for open MCP streams on SIGTERM; cap it so deploys are not 90s of Bad Gateway
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
