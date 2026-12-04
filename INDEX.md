@@ -13,7 +13,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L114-126: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L129-225
 
-## autonomy.py (315 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+## autonomy.py (323 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
 - load L27-31
 - push L34-41
 - local L44-51: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
@@ -24,11 +24,11 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - ask L141-145: One small JSON reply from the free models (same provider rotation and 
 - judge L154-160
 - act L163-191
-- check_rule L204-221: Validated copy of a model-written rule, or raise ValueError.
-- watch L224-238
-- tick L241-251
-- loop L254-276
-- start L279-280
+- check_rule L205-222: Validated copy of a model-written rule, or raise ValueError.
+- watch L225-246
+- tick L249-259
+- loop L262-284
+- start L287-288
 
 ## free_task.py (1110 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L48-55: (command, arg) when the goal is a plain YouTube request, else None.
