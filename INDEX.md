@@ -307,6 +307,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/run_steps.py (82 lines) - 
 - run_steps L2-82: Do a whole PC flow in ONE call: no screenshots, no AI. steps = one per
 
+## tools/scan_site.py (31 lines) - 
+- scan_site L2-31: Scan a website for tracking - OFFLINE, uses NO AI tokens. Loads URL in
+
 ## tools/type_into.py (6 lines) - 
 - type_into L2-5: Focus an app on the Lenovo, verify it is in front, paste text via the 
 
