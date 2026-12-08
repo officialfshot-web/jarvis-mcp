@@ -63,4 +63,27 @@ if missing:
 res = rpc("tools/call", {"name": "run_command", "arguments": {"command": "echo jarvis-ok"}}, 3)
 if "jarvis-ok" not in json.dumps(res):
     print(f"run_command check failed: {json.dumps(res)[:300]}"); sys.exit(1)
+
+# The glasses key may only upload frames: it must never reach the tools, and oversized uploads stop early.
+glasses = next((l.split("=", 1)[1].strip().strip('"').strip("'") for l in open("/etc/jarvis-mcp.env")
+                if l.strip().removeprefix("export ").startswith("JARVIS_GLASSES_TOKEN=")), None)
+
+
+def status(path, data, headers):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method="POST",
+                                 headers={**headers, "Authorization": f"Bearer {glasses}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+if glasses:
+    got = status("/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": {}}).encode(), hdr)
+    if got != 401:
+        print(f"glasses key reached /mcp: HTTP {got}"); sys.exit(1)
+    got = status("/frame", b"\xff\xd8" + bytes(2_100_000), {"Content-Type": "image/jpeg"})
+    if got != 413:
+        print(f"oversized frame not refused: HTTP {got}"); sys.exit(1)
 print(f"smoke test passed: {len(names)} tools, run_command works")

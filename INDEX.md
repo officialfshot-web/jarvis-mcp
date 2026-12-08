@@ -232,7 +232,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (526 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (531 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L60-62
 - _clip L65-66
 - _log_err L74-82: Append the full error to the log; return the log path for the short me
@@ -264,10 +264,11 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _load_plugins L440-455: Load approved plugins only: each file's sha256 must match what the HUD
 - _ip_allowed L474-479
 - guarded L482-505: Reject requests from outside Anthropic's ranges, or without the right 
-- _save_frame L511-522: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _save_frame L511-527: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 
-## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
+## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
+- status L72-79
 
 ## tools/cancel_task.py (14 lines) - 
 - cancel_task L2-13: Stop ONLY the AI PC job running now (do_task / free_task), without the

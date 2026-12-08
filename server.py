@@ -488,7 +488,7 @@ async def guarded(scope, receive, send):
         # Glasses post from a phone network, so this one path skips the Anthropic-IP check.
         if scope["path"] == "/frame" and scope["method"] == "POST" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
-            await _save_frame(scope, receive, send)
+            await _save_frame(scope, receive, send, src)
             return
         if cf_ip and not _ip_allowed(cf_ip):
             log.warning("DENY ip %s %s %s", src, scope["method"], scope["path"])
@@ -499,7 +499,7 @@ async def guarded(scope, receive, send):
             await JSONResponse({"error": "unauthorized"}, status_code=401)(scope, receive, send)
             return
         if scope["path"] == "/frame" and scope["method"] == "POST":
-            await _save_frame(scope, receive, send)
+            await _save_frame(scope, receive, send, src)
             return
         log.info("ALLOW %s %s %s", src, scope["method"], scope["path"])
     await app(scope, receive, send)
@@ -508,17 +508,22 @@ async def guarded(scope, receive, send):
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
 
 
-async def _save_frame(scope, receive, send):
+async def _save_frame(scope, receive, send, src):
     """Glasses test app: keep only the newest JPEG (overwrite, no history), one log line per frame."""
-    body = await Request(scope, receive).body()
-    if not body.startswith(b"\xff\xd8") or len(body) > 2_000_000:
+    body = bytearray()
+    async for chunk in Request(scope, receive).stream():
+        body += chunk
+        if len(body) > 2_000_000:  # stop reading early: this path is open to any IP with the glasses key
+            await JSONResponse({"error": "need a JPEG under 2 MB"}, status_code=413)(scope, receive, send)
+            return
+    if not body.startswith(b"\xff\xd8"):
         await JSONResponse({"error": "need a JPEG under 2 MB"}, status_code=400)(scope, receive, send)
         return
     FRAME.parent.mkdir(parents=True, exist_ok=True)
     tmp = FRAME.with_suffix(".tmp")
     tmp.write_bytes(body)
     tmp.replace(FRAME)  # atomic, so a reader never sees half a frame
-    log.info("FRAME %d bytes", len(body))
+    log.info("FRAME %s %d bytes", src, len(body))
     await JSONResponse({"ok": True, "bytes": len(body)})(scope, receive, send)
 
 
