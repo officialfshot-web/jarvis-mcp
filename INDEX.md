@@ -225,6 +225,36 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
+## plugins/active/glasses_vision.py (333 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+- sigmoid L21-22
+- entropy L24-25
+- wilson_lo L27-31
+- shrink L33-34
+- ema_update L36-47: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
+- provider_timeout L49-50
+- _dot L52-53
+- _centroid L55-60
+- _cos L62-64
+- probe L66-68
+- calibrate L70-90: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
+- probability L92-102: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
+- _feats L114-116
+- _tfidf L120-123
+- route L127-135
+- _load L139-143
+- _save L147-150
+- _http L152-156
+- _health L158-159
+- _fail_rate L161-163
+- _ask L165-190
+- _embed L192-199
+- _frame L201-205
+- look L209-237: Answer a question about the newest glasses frame with the right local 
+- watch L239-266: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L268-277: Your label for the last watch check of this rule; counts twice as much
+- status L279-292
+- register L294-314
+
 ## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L10-28
 - _short L31-39
@@ -232,39 +262,40 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (531 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
-- _path L60-62
-- _clip L65-66
-- _log_err L74-82: Append the full error to the log; return the log path for the short me
-- _tail L85-87
-- _lean_fail L90-97: Short report for a failed command: tails of stdout/stderr, full text l
-- _safe L100-121: Catch any crash in a tool and return a one-line error instead of a hug
-- _safe_tool L127-131
-- run_command L138-153: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
-- read_file L157-162: Read a text file (relative paths are inside ~/work). Reads max_lines f
-- write_file L166-177: Write (or append to) a text file, creating parent folders. Relative pa
-- list_dir L181-184: List a directory (default ~/work). Folders end with '/'.
-- _use_pc L194-197
-- _pc L203-222
-- _pc_ok L228-229
-- pc_screenshot L233-243: Take a screenshot of the user's Windows PC (primary screen). Screensho
-- pc_click L247-250: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
-- pc_type L254-257: Type text on the user's PC into whatever has focus (click the field fi
-- pc_key L261-264: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
-- pc_scroll L268-271: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
-- pc_run_powershell L275-284: Run a PowerShell command on the user's Windows PC as the logged-in use
-- _mission L293-297
-- _feed_tail L300-309
-- lab_status L313-369: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L373-377: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L381-384: List apps published at *.<domain>.
-- unpublish_app L388-391: Take a published app offline (the app keeps running on the VM).
-- stop_everything L395-405: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L408-416
-- _load_plugins L440-455: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L474-479
-- guarded L482-505: Reject requests from outside Anthropic's ranges, or without the right 
-- _save_frame L511-527: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+## server.py (562 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+- _path L61-63
+- _clip L66-67
+- _log_err L75-83: Append the full error to the log; return the log path for the short me
+- _tail L86-88
+- _lean_fail L91-98: Short report for a failed command: tails of stdout/stderr, full text l
+- _safe L101-122: Catch any crash in a tool and return a one-line error instead of a hug
+- _safe_tool L128-132
+- run_command L139-154: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
+- read_file L158-163: Read a text file (relative paths are inside ~/work). Reads max_lines f
+- write_file L167-178: Write (or append to) a text file, creating parent folders. Relative pa
+- list_dir L182-185: List a directory (default ~/work). Folders end with '/'.
+- _use_pc L195-198
+- _pc L204-223
+- _pc_ok L229-230
+- pc_screenshot L234-244: Take a screenshot of the user's Windows PC (primary screen). Screensho
+- pc_click L248-251: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
+- pc_type L255-258: Type text on the user's PC into whatever has focus (click the field fi
+- pc_key L262-265: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
+- pc_scroll L269-272: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
+- pc_run_powershell L276-285: Run a PowerShell command on the user's Windows PC as the logged-in use
+- _mission L294-298
+- _feed_tail L301-310
+- lab_status L314-370: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L374-378: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L382-385: List apps published at *.<domain>.
+- unpublish_app L389-392: Take a published app offline (the app keeps running on the VM).
+- stop_everything L396-406: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L409-417
+- _load_plugins L444-460: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L479-484
+- guarded L487-514: Reject requests from outside Anthropic's ranges, or without the right 
+- _save_frame L520-536: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L539-558: Glasses app asks about its newest frame; free models on the Victus ans
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

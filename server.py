@@ -3,6 +3,7 @@
 Runs as the 'jarvis' user; everything it builds lives in ~/work and persists.
 Every request must carry  Authorization: Bearer <JARVIS_TOKEN>.
 """
+import asyncio
 import base64
 import contextvars
 import functools
@@ -437,6 +438,9 @@ autonomy.start()
 PLUGINS = Path("/opt/jarvis-mcp/plugins")
 
 
+PLUGIN_MODS: dict = {}  # loaded plugin modules by file stem, for non-MCP routes like /look
+
+
 def _load_plugins():
     """Load approved plugins only: each file's sha256 must match what the HUD recorded at approval."""
     manifest = PLUGINS / "approved.json"
@@ -450,6 +454,7 @@ def _load_plugins():
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             mod.register(mcp)
+            PLUGIN_MODS[f.stem] = mod
             log.info("plugin loaded: %s", f.name)
         except Exception:
             log.exception("plugin %s failed to load", f.name)
@@ -490,6 +495,10 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _save_frame(scope, receive, send, src)
             return
+        if scope["path"] == "/look" and scope["method"] == "POST" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await _look(scope, receive, send, src)
+            return
         if cf_ip and not _ip_allowed(cf_ip):
             log.warning("DENY ip %s %s %s", src, scope["method"], scope["path"])
             await JSONResponse({"error": "forbidden"}, status_code=403)(scope, receive, send)
@@ -525,6 +534,28 @@ async def _save_frame(scope, receive, send, src):
     tmp.replace(FRAME)  # atomic, so a reader never sees half a frame
     log.info("FRAME %s %d bytes", src, len(body))
     await JSONResponse({"ok": True, "bytes": len(body)})(scope, receive, send)
+
+
+async def _look(scope, receive, send, src):
+    """Glasses app asks about its newest frame; free models on the Victus answer (no Claude)."""
+    body = bytearray()
+    async for chunk in Request(scope, receive).stream():
+        body += chunk
+        if len(body) > 2000:
+            await JSONResponse({"error": "question too long"}, status_code=413)(scope, receive, send)
+            return
+    try:
+        q = str(json.loads(body or b"{}").get("question") or "What is in front of me?")[:300]
+    except (ValueError, AttributeError):
+        await JSONResponse({"error": "send JSON {\"question\": ...}"}, status_code=400)(scope, receive, send)
+        return
+    mod = PLUGIN_MODS.get("glasses_vision")
+    if not mod:
+        await JSONResponse({"error": "glasses_vision plugin not approved in the HUD"}, status_code=503)(scope, receive, send)
+        return
+    answer = await asyncio.to_thread(mod.look, q)
+    log.info("LOOK %s %r", src, q[:60])
+    await JSONResponse({"answer": answer})(scope, receive, send)
 
 
 if __name__ == "__main__":
