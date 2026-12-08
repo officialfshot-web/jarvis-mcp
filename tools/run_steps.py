@@ -1,5 +1,5 @@
 @mcp.tool()
-def run_steps(steps: str = "", save_as: str = "", recipe: str = "") -> str:
+def run_steps(steps: str = "", save_as: str = "", recipe: str = "", pc: str = "lenovo") -> str:
     """Do a whole PC flow in ONE call: no screenshots, no AI. steps = one per line:
     focus:<app> | click:<visible name> | fill:<field>=<text> | type:<text> (paste into front app) |
     key:<enter, tab, esc, ctrl+l, alt+f4...> | ocrclick:<screen text> (games) | wait:<text>[,secs] |
@@ -7,6 +7,7 @@ def run_steps(steps: str = "", save_as: str = "", recipe: str = "") -> str:
     expect:<text> = later steps refuse unless <text> is in the front window title or page URL
     (click/fill/ocrclick also accept it in visible text); expect: with nothing clears it.
     save_as=<name> saves the steps for reuse; recipe=<name> replays saved steps. One short line per step."""
+    use_pc(pc)
     import json as _j, time as _t
     from pathlib import Path as _P
     d = _P("/home/jarvis/work/steps"); d.mkdir(parents=True, exist_ok=True)

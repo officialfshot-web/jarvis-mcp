@@ -4,6 +4,7 @@ Runs as the 'jarvis' user; everything it builds lives in ~/work and persists.
 Every request must carry  Authorization: Bearer <JARVIS_TOKEN>.
 """
 import base64
+import contextvars
 import functools
 import inspect
 import traceback
@@ -182,8 +183,17 @@ def list_dir(path: str = "") -> str:
     return "\n".join(sorted(e.name + ("/" if e.is_dir() else "") for e in d.iterdir())) or "(empty)"
 
 
-# --- PC tools: control the user's Windows PC through its agent (SSH reverse tunnel to 127.0.0.1:8766) ---
-PC_TOKEN = os.environ.get("JARVIS_PC_TOKEN", "")
+# --- PC tools: control the user's Windows PCs through their agents (SSH reverse tunnels: lenovo 127.0.0.1:8766, victus :8767) ---
+# An agent rejects a Host header whose port differs from its own, so each agent listens on its tunnel port.
+PCS = {"lenovo": (8766, os.environ.get("JARVIS_PC_TOKEN", "")),
+       "victus": (8767, os.environ.get("JARVIS_PC_TOKEN_VICTUS", ""))}
+_PC_SEL = contextvars.ContextVar("jarvis_pc", default="lenovo")  # the PC _pc() talks to during this tool call
+
+
+def _use_pc(pc: str) -> None:
+    if pc not in PCS:
+        raise ValueError(f"pc must be one of: {', '.join(PCS)}")
+    _PC_SEL.set(pc)
 
 
 KILL = Path("/var/lib/jarvis/killswitch")  # present = kill switch engaged; only the HUD removes it
@@ -192,10 +202,11 @@ KILL = Path("/var/lib/jarvis/killswitch")  # present = kill switch engaged; only
 def _pc(path: str, payload: dict | None = None, timeout: int = 60) -> dict:
     if KILL.exists():
         return {"error": "PC control is off: the kill switch is engaged. The human can resume it in the HUD."}
+    port, token = PCS[_PC_SEL.get()]
     req = urllib.request.Request(
-        "http://127.0.0.1:8766" + path,
+        f"http://127.0.0.1:{port}" + path,
         data=json.dumps(payload or {}).encode(),
-        headers={"Host": "localhost:8766", "Authorization": f"Bearer {PC_TOKEN}", "Content-Type": "application/json"},
+        headers={"Host": f"localhost:{port}", "Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
@@ -207,10 +218,10 @@ def _pc(path: str, payload: dict | None = None, timeout: int = 60) -> dict:
         except ValueError:
             return {"error": f"HTTP {e.code}"}
     except OSError as e:
-        return {"error": f"PC agent unreachable ({e}). The PC may be off, asleep, or not logged in."}
+        return {"error": f"{_PC_SEL.get()} PC agent unreachable ({e}). The PC may be off, asleep, or not logged in."}
 
 
-_SHOT = {"w": None}  # width of the last screenshot Claude saw; clicks/scrolls are scaled from it
+_SHOT = {}  # per PC: width of the last screenshot Claude saw; clicks/scrolls are scaled from it
 
 
 def _pc_ok(r: dict, what: str) -> str:
@@ -218,45 +229,52 @@ def _pc_ok(r: dict, what: str) -> str:
 
 
 @mcp.tool()
-def pc_screenshot(width: int = 800) -> list:
+def pc_screenshot(width: int = 800, pc: str = "lenovo") -> list:
     """Take a screenshot of the user's Windows PC (primary screen). Screenshots are expensive: take one only when you
     must see the screen, not to confirm every action. Coordinates for pc_click/pc_scroll are pixels in THIS image.
-    width: 800 by default; use 1280 only for precise clicks on small targets. Prefer pc_run_powershell when no clicking is needed."""
+    width: 800 by default; use 1280 only for precise clicks on small targets. Prefer pc_run_powershell when no clicking is needed.
+    pc: "lenovo" (default) or "victus"; every PC tool takes the same pc option."""
+    _use_pc(pc)
     r = _pc("/screenshot", {"width": width})
     if "error" in r:
         return [f"error: {r['error']}"]
-    _SHOT["w"] = r["width"]
+    _SHOT[pc] = r["width"]
     return [Image(data=base64.b64decode(r["image_b64"]), format="jpeg"), f"screenshot {r['width']}x{r['height']}"]
 
 
 @mcp.tool()
-def pc_click(x: int, y: int, button: str = "left", clicks: int = 1) -> str:
+def pc_click(x: int, y: int, button: str = "left", clicks: int = 1, pc: str = "lenovo") -> str:
     """Click on the user's PC at (x, y) in pc_screenshot image pixels. button: left|right|middle. clicks=2 for double-click."""
-    return _pc_ok(_pc("/click", {"x": x, "y": y, "w": _SHOT["w"], "button": button, "clicks": clicks}), f"{button} click x{clicks} at ({x},{y})")
+    _use_pc(pc)
+    return _pc_ok(_pc("/click", {"x": x, "y": y, "w": _SHOT.get(pc), "button": button, "clicks": clicks}), f"{button} click x{clicks} at ({x},{y})")
 
 
 @mcp.tool()
-def pc_type(text: str) -> str:
+def pc_type(text: str, pc: str = "lenovo") -> str:
     """Type text on the user's PC into whatever has focus (click the field first). Newlines press Enter."""
+    _use_pc(pc)
     return _pc_ok(_pc("/type", {"text": text}, timeout=120), f"typed {len(text)} chars")
 
 
 @mcp.tool()
-def pc_key(keys: str) -> str:
+def pc_key(keys: str, pc: str = "lenovo") -> str:
     """Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c', 'ctrl+l', 'alt+tab', 'win', 'win+r', 'ctrl+shift+esc'."""
+    _use_pc(pc)
     return _pc_ok(_pc("/key", {"keys": keys}), f"pressed {keys}")
 
 
 @mcp.tool()
-def pc_scroll(x: int, y: int, amount: int) -> str:
+def pc_scroll(x: int, y: int, amount: int, pc: str = "lenovo") -> str:
     """Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = up, negative = down (e.g. -5)."""
-    return _pc_ok(_pc("/scroll", {"x": x, "y": y, "w": _SHOT["w"], "amount": amount}), f"scrolled {amount} at ({x},{y})")
+    _use_pc(pc)
+    return _pc_ok(_pc("/scroll", {"x": x, "y": y, "w": _SHOT.get(pc), "amount": amount}), f"scrolled {amount} at ({x},{y})")
 
 
 @mcp.tool()
-def pc_run_powershell(command: str, timeout: int = 120) -> str:
+def pc_run_powershell(command: str, timeout: int = 120, pc: str = "lenovo") -> str:
     """Run a PowerShell command on the user's Windows PC as the logged-in user (no admin). Returns exit code and output.
     Prefer this over clicking for things like opening apps or URLs: e.g. Start-Process 'https://example.com'."""
+    _use_pc(pc)
     r = _pc("/run", {"command": command, "timeout": timeout}, timeout=timeout + 15)
     if "error" in r:
         return f"error: {r['error']}"
@@ -323,8 +341,11 @@ def lab_status() -> str:
     if KILL.exists():
         out.append("PC: control off (kill switch ON)")
     else:
-        r = _pc("/ping", {}, timeout=4)
-        out.append(f"PC: online ({r.get('host', '?')})" if r.get("ok") else f"PC: offline - {str(r.get('error', ''))[:80]}")
+        for name in PCS:
+            _use_pc(name)
+            r = _pc("/ping", {}, timeout=4)
+            out.append(f"PC {name}: online ({r.get('host', '?')})" if r.get("ok") else f"PC {name}: offline - {str(r.get('error', ''))[:80]}")
+        _use_pc("lenovo")
     ms = []
     if MISSIONS.exists():
         for d in MISSIONS.iterdir():
@@ -406,7 +427,7 @@ ALLOWED_NETS = [
 ]
 
 import free_task  # noqa: E402  (free-model PC jobs; zero Claude usage)
-free_task.register(mcp, _pc, KILL)
+free_task.register(mcp, _pc, KILL, _use_pc)
 import vm_task  # noqa: E402  (free-model VM jobs; zero Claude usage)
 vm_task.register(mcp)
 import autonomy  # noqa: E402  (phone commands + schedule, PC only)

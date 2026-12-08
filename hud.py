@@ -27,7 +27,8 @@ import hud_ext
 MISSIONS = Path("/home/jarvis/missions")
 HERE = Path(__file__).parent
 TOKEN = os.environ["JARVIS_TOKEN"]
-PC_TOKEN = os.environ.get("JARVIS_PC_TOKEN", "")
+PCS = {"lenovo": (8766, os.environ.get("JARVIS_PC_TOKEN", "")),  # same table as server.py
+       "victus": (8767, os.environ.get("JARVIS_PC_TOKEN_VICTUS", ""))}
 TEAM = os.environ.get("HUD_ACCESS_TEAM", "")
 AUD = os.environ.get("HUD_ACCESS_AUD", "")
 JWKS = jwt.PyJWKClient(f"https://{TEAM}.cloudflareaccess.com/cdn-cgi/access/certs") if TEAM else None
@@ -58,25 +59,35 @@ def mcp_tool(name: str, args: dict) -> str:
     return "\n".join(c.get("text", "") for c in res.get("content", []))
 
 
-def pc(path: str, payload: dict, timeout: float = 15):
+def pc(path: str, payload: dict, timeout: float = 15, which: str = "lenovo"):
+    port, token = PCS[which]
     req = urllib.request.Request(
-        "http://127.0.0.1:8766" + path, data=json.dumps(payload).encode(), method="POST",
-        headers={"Host": "localhost:8766", "Authorization": f"Bearer {PC_TOKEN}", "Content-Type": "application/json"})
+        f"http://127.0.0.1:{port}" + path, data=json.dumps(payload).encode(), method="POST",
+        headers={"Host": f"localhost:{port}", "Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
-_pc_cache = {"t": 0.0, "online": False}
+def pick(req) -> str:
+    """The PC a request is about: ?pc=lenovo|victus (default lenovo)."""
+    which = req.query_params.get("pc", "lenovo")
+    if which not in PCS:
+        raise ValueError("unknown pc")
+    return which
 
 
-def pc_online() -> bool:
-    if time.time() - _pc_cache["t"] > 10:
+_pc_cache = {}  # pc -> (checked_at, online)
+
+
+def pc_online(which: str = "lenovo") -> bool:
+    t, on = _pc_cache.get(which, (0.0, False))
+    if time.time() - t > 10:
         try:
-            _pc_cache["online"] = bool(pc("/ping", {}, timeout=3).get("ok"))
+            on = bool(pc("/ping", {}, timeout=3, which=which).get("ok"))
         except Exception:
-            _pc_cache["online"] = False
-        _pc_cache["t"] = time.time()
-    return _pc_cache["online"]
+            on = False
+        _pc_cache[which] = (time.time(), on)
+    return on
 
 
 def system() -> dict:
@@ -134,7 +145,7 @@ def state(req):  # sync: Starlette runs it in a thread, so the network probes do
                                           "finished", "cost_usd", "turns", "actions", "max_actions", "stop_reason")})
     today = time.strftime("%Y%m%d")
     spent = sum((m.get("cost_usd") or 0) for m in ms if m["id"].startswith(today))
-    return JSONResponse({"missions": ms, "system": system(), "pc_online": pc_online(), "today_cost_usd": spent,
+    return JSONResponse({"missions": ms, "system": system(), "pc_online": pc_online(), "pcs": {n: pc_online(n) for n in PCS}, "today_cost_usd": spent,
                          "pending": pending_plugins(), "lab": lab(), "heal": last_heal(), "now": time.time(),
                          "killswitch": json.loads(KILL.read_text()) if KILL.exists() else None,
                          "incidents": [{k: i[k] for k in ("id", "what", "unit", "created", "status")}
@@ -163,7 +174,7 @@ async def report(req):
 
 async def screen(req):
     try:
-        r = pc("/screenshot", {"width": 960})
+        r = pc("/screenshot", {"width": 960}, which=pick(req))
         import base64
         return Response(base64.b64decode(r["image_b64"]), media_type="image/jpeg",
                         headers={"Cache-Control": "no-store"})
@@ -290,7 +301,7 @@ def rshot(req):
     except ValueError:
         w = 1280
     try:
-        r = pc("/screenshot", {"width": w})
+        r = pc("/screenshot", {"width": w}, which=pick(req))
         import base64
         return Response(base64.b64decode(r["image_b64"]), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     except Exception as e:
@@ -316,7 +327,7 @@ async def remote_input(req):
             payload = {"keys": str(b["keys"])[:40]}
         else:
             return JSONResponse({"error": "unknown input"}, status_code=404)
-        r = await run_in_threadpool(pc, "/" + kind, payload)
+        r = await run_in_threadpool(pc, "/" + kind, payload, 15, pick(req))
         if isinstance(r, dict) and "error" in r:
             return JSONResponse({"error": str(r["error"])[:200]}, status_code=502)
         return JSONResponse({"ok": True})

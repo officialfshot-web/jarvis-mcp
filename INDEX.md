@@ -41,82 +41,83 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L466-521
 - start L524-525
 
-## free_task.py (1328 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
-- yt_intent L53-60: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L202-208
-- _stats L211-215
-- _count L218-231: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L234-236
-- _jobs_today L239-246
-- stats_line L249-257: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _blocked L260-266
-- _post L269-273
-- _rules L279-286: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L289-309: Returns (text, cut_off, tokens_used).
-- _qwen L312-319
-- _groq_models L322-332: Configured Groq models that Groq currently serves, in preference order
-- _gemini L335-352: Returns (text, cut_off, tokens_used).
-- _gemini2 L355-357
-- _ollama L363-372: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L375-387: OpenRouter free model (OpenAI-compatible).
-- _locate L393-419: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L422-435: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L438-449: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L452-453
-- college L459-470: Training log for later local models: one JSON line per decision. Trimm
-- wilson_low L473-478: 95% lower bound on a success rate from k of n: a few lucky agreements 
-- _health L484-495: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
-- _sick L498-501: Over half of the last 3-10 calls failed, the latest within 10 min: try
-- _order L504-506: Healthy providers first, keeping the given preference order; sick ones
-- _step_timeout L509-514: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
-- Progress L517-537: Loop guard. Fingerprint each step as hash(front window, step, result w
-- _call L540-587: Long JSON reply from the first provider that works, rotating on errors
-- _ask L590-619: Action mode: next steps from the first provider that works. Returns a 
-- _clean L622-624
-- _trim L627-629
-- _safe_path L632-637: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L640-648: {path: content} from a model reply, keeping only safe paths.
-- _tok L651-652
-- _save_job L655-669: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L678-680
-- _recipe_key L683-690: The saved recipe name this goal would replay (same match as _recipe_ge
-- _college_rows L696-700
-- _router L703-711
-- _mode_model L714-721
-- _route_check L724-737: Router claimed a goal the regex/recipes did not: one tiny free-model y
-- _route L740-757: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
-- _recipe_get L760-769
-- _recipe_put L772-779
-- _recipe_drop L785-791
-- _learned L794-799
-- _learn L802-817: After a failed job, a free model writes one short general lesson (max 
-- register L820-1278: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+## free_task.py (1329 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+- yt_intent L54-61: (command, arg) when the goal is a plain YouTube request, else None.
+- _log L203-209
+- _stats L212-216
+- _count L219-232: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L235-237
+- _jobs_today L240-247
+- stats_line L250-258: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _blocked L261-267
+- _post L270-274
+- _rules L280-287: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L290-310: Returns (text, cut_off, tokens_used).
+- _qwen L313-320
+- _groq_models L323-333: Configured Groq models that Groq currently serves, in preference order
+- _gemini L336-353: Returns (text, cut_off, tokens_used).
+- _gemini2 L356-358
+- _ollama L364-373: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L376-388: OpenRouter free model (OpenAI-compatible).
+- _locate L394-420: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L423-436: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L439-450: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L453-454
+- college L460-471: Training log for later local models: one JSON line per decision. Trimm
+- wilson_low L474-479: 95% lower bound on a success rate from k of n: a few lucky agreements 
+- _health L485-496: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
+- _sick L499-502: Over half of the last 3-10 calls failed, the latest within 10 min: try
+- _order L505-507: Healthy providers first, keeping the given preference order; sick ones
+- _step_timeout L510-515: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
+- Progress L518-538: Loop guard. Fingerprint each step as hash(front window, step, result w
+- _call L541-588: Long JSON reply from the first provider that works, rotating on errors
+- _ask L591-620: Action mode: next steps from the first provider that works. Returns a 
+- _clean L623-625
+- _trim L628-630
+- _safe_path L633-638: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L641-649: {path: content} from a model reply, keeping only safe paths.
+- _tok L652-653
+- _save_job L656-670: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L679-681
+- _recipe_key L684-691: The saved recipe name this goal would replay (same match as _recipe_ge
+- _college_rows L697-701
+- _router L704-712
+- _mode_model L715-722
+- _route_check L725-738: Router claimed a goal the regex/recipes did not: one tiny free-model y
+- _route L741-758: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
+- _recipe_get L761-770
+- _recipe_put L773-780
+- _recipe_drop L786-792
+- _learned L795-800
+- _learn L803-818: After a failed job, a free model writes one short general lesson (max 
+- register L821-1279: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
-## hud.py (343 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
-- authorized L36-47
-- mcp_tool L50-58
-- pc L61-66
-- pc_online L72-79
-- system L82-94
-- probe L102-109: TCP connect time in ms, or None if unreachable.
-- lab L112-117
-- index L124-126
-- state L129-141
-- last_heal L144-147
-- feed L150-155
-- report L158-161
-- screen L164-171
-- plugin_file L177-180
-- pending_plugins L183-185
-- incidents L207-208
-- incident_action L211-226
-- plugin L229-233
-- approve L236-250
-- action L253-276
-- remote_page L283-284
-- rshot L287-297
-- remote_input L300-324
-- guarded L335-339
+## hud.py (354 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
+- authorized L37-48
+- mcp_tool L51-59
+- pc L62-68
+- pick L71-76: The PC a request is about: ?pc=lenovo|victus (default lenovo).
+- pc_online L82-90
+- system L93-105
+- probe L113-120: TCP connect time in ms, or None if unreachable.
+- lab L123-128
+- index L135-137
+- state L140-152
+- last_heal L155-158
+- feed L161-166
+- report L169-172
+- screen L175-182
+- plugin_file L188-191
+- pending_plugins L194-196
+- incidents L218-219
+- incident_action L222-237
+- plugin L240-244
+- approve L247-261
+- action L264-287
+- remote_page L294-295
+- rshot L298-308
+- remote_input L311-335
+- guarded L346-350
 
 ## hud_ext.py (544 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
 - service_state L56-61
@@ -229,39 +230,45 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L27-35
 - register L38-53
 
-## selftest.py (20 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
+## plugins/pending/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
+- _ps L10-28
+- _short L31-39
+- register L42-57
 
-## server.py (477 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
-- _path L58-60
-- _clip L63-64
-- _log_err L72-80: Append the full error to the log; return the log path for the short me
-- _tail L83-85
-- _lean_fail L88-95: Short report for a failed command: tails of stdout/stderr, full text l
-- _safe L98-119: Catch any crash in a tool and return a one-line error instead of a hug
-- _safe_tool L125-129
-- run_command L136-151: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
-- read_file L155-160: Read a text file (relative paths are inside ~/work). Reads max_lines f
-- write_file L164-175: Write (or append to) a text file, creating parent folders. Relative pa
-- list_dir L179-182: List a directory (default ~/work). Folders end with '/'.
-- _pc L192-210
-- _pc_ok L216-217
-- pc_screenshot L221-229: Take a screenshot of the user's Windows PC (primary screen). Screensho
-- pc_click L233-235: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
-- pc_type L239-241: Type text on the user's PC into whatever has focus (click the field fi
-- pc_key L245-247: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
-- pc_scroll L251-253: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
-- pc_run_powershell L257-265: Run a PowerShell command on the user's Windows PC as the logged-in use
-- _mission L274-278
-- _feed_tail L281-290
-- lab_status L294-347: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L351-355: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L359-362: List apps published at *.<domain>.
-- unpublish_app L366-369: Take a published app offline (the app keeps running on the VM).
-- stop_everything L373-383: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L386-394
-- _load_plugins L418-433: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L450-455
-- guarded L458-473: Reject requests from outside Anthropic's ranges, or without the right 
+## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
+
+## server.py (498 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+- _path L59-61
+- _clip L64-65
+- _log_err L73-81: Append the full error to the log; return the log path for the short me
+- _tail L84-86
+- _lean_fail L89-96: Short report for a failed command: tails of stdout/stderr, full text l
+- _safe L99-120: Catch any crash in a tool and return a one-line error instead of a hug
+- _safe_tool L126-130
+- run_command L137-152: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
+- read_file L156-161: Read a text file (relative paths are inside ~/work). Reads max_lines f
+- write_file L165-176: Write (or append to) a text file, creating parent folders. Relative pa
+- list_dir L180-183: List a directory (default ~/work). Folders end with '/'.
+- _use_pc L193-196
+- _pc L202-221
+- _pc_ok L227-228
+- pc_screenshot L232-242: Take a screenshot of the user's Windows PC (primary screen). Screensho
+- pc_click L246-249: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
+- pc_type L253-256: Type text on the user's PC into whatever has focus (click the field fi
+- pc_key L260-263: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
+- pc_scroll L267-270: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
+- pc_run_powershell L274-283: Run a PowerShell command on the user's Windows PC as the logged-in use
+- _mission L292-296
+- _feed_tail L299-308
+- lab_status L312-368: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L372-376: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L380-383: List apps published at *.<domain>.
+- unpublish_app L387-390: Take a published app offline (the app keeps running on the VM).
+- stop_everything L394-404: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L407-415
+- _load_plugins L439-454: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L471-476
+- guarded L479-494: Reject requests from outside Anthropic's ranges, or without the right 
 
 ## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
@@ -269,52 +276,52 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/cancel_task.py (14 lines) - 
 - cancel_task L2-13: Stop ONLY the AI PC job running now (do_task / free_task), without the
 
-## tools/claude_usage.py (17 lines) - 
-- claude_usage L2-16: The owner's Claude plan usage (current session %, weekly %, reset time
+## tools/claude_usage.py (18 lines) - 
+- claude_usage L2-17: The owner's Claude plan usage (current session %, weekly %, reset time
 
-## tools/click_screen_text.py (8 lines) - 
-- click_screen_text L2-7: Click visible TEXT anywhere on the PC screen, including inside games a
+## tools/click_screen_text.py (9 lines) - 
+- click_screen_text L2-8: Click visible TEXT anywhere on the PC screen, including inside games a
 
-## tools/click_text.py (8 lines) - 
-- click_text L2-7: Click a button, link, tab or menu item on the user's PC by its visible
+## tools/click_text.py (9 lines) - 
+- click_text L2-8: Click a button, link, tab or menu item on the user's PC by its visible
 
-## tools/do_task.py (6 lines) - 
-- do_task L2-5: PC job on the Lenovo. raw=True or a plain PowerShell command: runs it 
+## tools/do_task.py (7 lines) - 
+- do_task L2-6: PC job on the Lenovo. raw=True or a plain PowerShell command: runs it 
 
-## tools/fill_text.py (7 lines) - 
-- fill_text L2-6: Type text into a field on the PC found by its visible name/label (e.g.
+## tools/fill_text.py (8 lines) - 
+- fill_text L2-7: Type text into a field on the PC found by its visible name/label (e.g.
 
-## tools/focus_app.py (6 lines) - 
-- focus_app L2-5: Bring a window on the Lenovo to the front (title or program name, e.g.
+## tools/focus_app.py (7 lines) - 
+- focus_app L2-6: Bring a window on the Lenovo to the front (title or program name, e.g.
 
-## tools/free_task.py (11 lines) - 
-- free_task L2-10: Do a whole job on the user's Windows PC using FREE models only (Gemini
+## tools/free_task.py (12 lines) - 
+- free_task L2-11: Do a whole job on the user's Windows PC using FREE models only (Gemini
 
 ## tools/last_result.py (18 lines) - 
 - last_result L2-17: 3-line summary of the latest free_task job (goal and mode, result, fil
 
-## tools/list_clickables.py (6 lines) - 
-- list_clickables L2-5: List the named buttons, links and fields in a PC window (default: the 
+## tools/list_clickables.py (7 lines) - 
+- list_clickables L2-6: List the named buttons, links and fields in a PC window (default: the 
 
 ## tools/make_index.py (24 lines) - Rebuild /opt/jarvis-mcp/INDEX.md: map of every module (lines, purpose, functions with line numbers).
 
-## tools/read_screen_text.py (15 lines) - 
-- read_screen_text L2-15: Read text visible in a PC window (default: the window in front) with l
+## tools/read_screen_text.py (16 lines) - 
+- read_screen_text L2-16: Read text visible in a PC window (default: the window in front) with l
 
 ## tools/reverse_engineer.py (34 lines) - 
 - reverse_engineer L2-34: Reverse-engineer TARGET (file path, URL, app, binary, API...) to answe
 
-## tools/run_steps.py (82 lines) - 
-- run_steps L2-82: Do a whole PC flow in ONE call: no screenshots, no AI. steps = one per
+## tools/run_steps.py (83 lines) - 
+- run_steps L2-83: Do a whole PC flow in ONE call: no screenshots, no AI. steps = one per
 
 ## tools/scan_site.py (31 lines) - 
 - scan_site L2-31: Scan a website for tracking - OFFLINE, uses NO AI tokens. Loads URL in
 
-## tools/type_into.py (6 lines) - 
-- type_into L2-5: Focus an app on the Lenovo, verify it is in front, paste text via the 
+## tools/type_into.py (7 lines) - 
+- type_into L2-6: Focus an app on the Lenovo, verify it is in front, paste text via the 
 
-## tools/wait_for_text.py (13 lines) - 
-- wait_for_text L2-13: Wait until TEXT appears on the PC screen (local OCR, checked every ~2 
+## tools/wait_for_text.py (14 lines) - 
+- wait_for_text L2-14: Wait until TEXT appears on the PC screen (local OCR, checked every ~2 
 
 ## tools/watch.py (8 lines) - 
 - watch L2-8: Make Jarvis watch for something, in plain English, e.g. "tell me when 

@@ -32,7 +32,7 @@ flowchart LR
       DATA[(~/work/data<br/>schedule · memory · scorecard)]
     end
     subgraph PC["Windows PC"]
-      AG[PC agent :8766<br/>via SSH reverse tunnel]
+      AG[PC agents: lenovo :8766 · victus :8767<br/>via SSH reverse tunnels]
       UI[uiclick.py · ocrclick.py<br/>UI Automation + OCR]
     end
   end

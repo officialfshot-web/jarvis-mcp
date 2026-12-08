@@ -23,6 +23,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:cente
 .dot.warn{background:#ffd60a}
 @keyframes blink{50%{opacity:.35}}
 .nb{background:none;border:1px solid rgba(255,255,255,.15);color:#f5f5f7;border-radius:980px;padding:6px 14px;font:inherit;cursor:pointer;text-decoration:none;transition:.2s}
+select.nb option{color:#000}
 .nb:hover{border-color:var(--holo);box-shadow:0 0 14px -4px var(--holo)}
 .stop{border-color:rgba(255,69,58,.5);color:var(--bad)}
 .stop:hover{background:var(--bad);color:#000;border-color:var(--bad);box-shadow:none}
@@ -47,7 +48,8 @@ nav{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:cente
   <span class="pill"><span class="dot" id="odot"></span><span id="otext">Connecting…</span></span>
   <span class="sp"></span>
   <span class="pill" id="clock"></span>
-  <a class="nb" href="/remote">Remote control</a>
+  <select class="nb" id="pcsel" title="Which PC the screen panel and remote control show"><option value="lenovo">Lenovo</option><option value="victus">Victus</option></select>
+  <a class="nb" id="rlink" href="/remote">Remote control</a>
   <button class="nb stop" id="kill">Stop everything</button>
 </nav>
 <button class="nb" id="back">← Overview</button>
@@ -112,8 +114,10 @@ const DEV = [
   { id: "pve2", name: "PVE2", pos: [-.8, -1, 1.9], up: s => isNum(s.lab.pve2), rows: s => [["Latency", ms(s.lab.pve2)], ["Role", "Proxmox node"]] },
   { id: "jarvis", name: "Jarvis VM", pos: [1, -1.8, 1.3], up: () => true, rows: s => { const y = s.system; return [["Load", num(y.load?.[0]).toFixed(2)], ["Memory", y.mem_used_pct + "%"], ["Disk", y.disk_used_pct + "%"], ["Uptime", fmtUp(y.uptime_h)]]; } },
   { id: "pc", name: "Lenovo", pos: [2.3, -.6, -1], up: s => !!s.pc_online, rows: s => [["Status", s.pc_online ? "Online" : "Offline"]] },
+  { id: "victus", name: "Victus", pos: [2.6, .6, 1.2], up: s => !!s.pcs?.victus, rows: s => [["Status", s.pcs?.victus ? "Online" : "Offline"], ["Link", "Tailscale"]] },
 ];
-const LINKS = [["internet", "router"], ["internet", "tunnel"], ["tunnel", "jarvis"], ["router", "pve1"], ["router", "pve2"], ["router", "pc"], ["router", "jarvis"]];
+const PCN = { lenovo: "Lenovo", victus: "Victus" }; let PC = PCN[localStorage.pc] ? localStorage.pc : "lenovo";  // picked PC
+const LINKS = [["internet", "router"], ["internet", "tunnel"], ["tunnel", "jarvis"], ["router", "pve1"], ["router", "pve2"], ["router", "pc"], ["router", "jarvis"], ["internet", "victus"]];
 const net = new THREE.Group(); net.position.y = .3; sc.add(net);
 const OK = new THREE.Color(0x30d158), BAD = new THREE.Color(0xff453a);
 const nodes = {}, sgeo = new THREE.SphereGeometry(.2, 48, 48);
@@ -176,8 +180,8 @@ const PANELS = [
   { id: "lab", title: "Lab", a: -.62, y: 2.3, w: 2.4, h: 1.9, draw(p) { const g = chrome(p); if (!S) return; const L = S.lab;
       rows(g, p.c.width, [["Router", ms(L.router), !isNum(L.router)], ["PVE1", ms(L.pve1), !isNum(L.pve1)], ["PVE2", ms(L.pve2), !isNum(L.pve2)],
         ["Internet", ms(L.internet), !isNum(L.internet)], ["Tunnel", L.tunnel ? "Connected" : "Down", !L.tunnel]], 160); } },
-  { id: "lenovo", title: "Lenovo", a: 1.08, y: -.2, w: 3.4, h: 2.15, draw(p) { const g = chrome(p), w = p.c.width, h = p.c.height;
-      const on = S?.pc_online; big(g, on ? "● Online" : "● Offline", w - 52, 76, 28, on ? "#30d158" : "#ff6b61", "right", 600);
+  { id: "lenovo", title: PCN[PC], a: 1.08, y: -.2, w: 3.4, h: 2.15, draw(p) { const g = chrome(p), w = p.c.width, h = p.c.height;
+      const on = S?.pcs?.[PC]; big(g, on ? "● Online" : "● Offline", w - 52, 76, 28, on ? "#30d158" : "#ff6b61", "right", 600);
       const x = 52, y = 104, iw = w - 104, ih = h - 104 - 84;
       g.save(); g.beginPath(); g.roundRect(x, y, iw, ih, 18); g.clip(); g.fillStyle = "#000"; g.fillRect(x, y, iw, ih);
       if (shotImg) g.drawImage(shotImg, x, y, iw, ih); g.restore();
@@ -268,7 +272,7 @@ function clickAt(e) { const h = hit(e);
   if (!h) { sel = null; $("info").classList.add("hide"); return; }
   const u = h.object.userData;
   if (u.kind === "node") { sel = u.id; showInfo(); return; }
-  if (focus === u.p && u.p.id === "lenovo") { location.href = "/remote"; return; }
+  if (focus === u.p && u.p.id === "lenovo") { location.href = "/remote?pc=" + PC; return; }
   flyTo(u.p); }
 function showInfo() { if (!sel || !S) return $("info").classList.add("hide"); const d = DEV.find(x => x.id === sel), up = d.up(S);
   $("iname").textContent = d.name; $("idot").className = "dot " + (up ? "ok" : "bad");
@@ -341,8 +345,12 @@ async function pollL() { try { L = await api("/api/lab"); } catch { L = null; } 
 async function pollJ() { try { J = (await api("/api/jobs")).jobs; } catch { J = null; } }
 async function pollLR() { try { LR = await api("/api/learning"); } catch { LR = null; } }
 async function pollW() { try { const w = await api("/api/weather"); if (w.ok) W = w; } catch {} }
-function snap() { if (document.hidden || (S && !S.pc_online)) return; const i = new Image();
-  i.onload = () => { shotImg = i; redraw(PANELS.find(p => p.id === "lenovo")); }; i.src = "/api/screen?t=" + Date.now(); }
+function snap() { if (document.hidden || (S && !S.pcs?.[PC])) return; const i = new Image(), want = PC;
+  i.onload = () => { if (want !== PC) return; shotImg = i; redraw(PANELS.find(p => p.id === "lenovo")); };
+  i.src = "/api/screen?pc=" + PC + "&t=" + Date.now(); }
+const pcsel = $("pcsel"); pcsel.value = PC; $("rlink").href = "/remote?pc=" + PC;
+pcsel.onchange = () => { PC = localStorage.pc = pcsel.value; $("rlink").href = "/remote?pc=" + PC;
+  const p = PANELS.find(p => p.id === "lenovo"); p.title = PCN[PC]; shotImg = null; redraw(p); snap(); };
 poll(); pollH(); pollW(); pollJ(); pollL(); pollLR(); snap();
 setInterval(poll, 5000); setInterval(pollJ, 5000); setInterval(pollL, 5000); setInterval(pollH, 30000); setInterval(pollLR, 30000); setInterval(pollW, 600000); setInterval(snap, 4000);
 

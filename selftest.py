@@ -14,7 +14,9 @@ for svc in ("jarvis-mcp", "jarvis-hud", "cloudflared", "ollama"):
         subprocess.run(["sudo", "-n", "systemctl", "restart", svc]); time.sleep(5)
         bad.append(f"service {svc} was down, " + ("auto-restarted OK" if not subprocess.run(["systemctl", "is-active", "-q", svc]).returncode else "restart FAILED"))
 if subprocess.run(["bash", "-c", "timeout 5 bash -c '</dev/tcp/127.0.0.1/8766'"]).returncode: bad.append("PC tunnel (8766) closed")
-line = f"- {time.strftime('%F %H:%M')} selftest: " + ("all OK" if not bad else "PROBLEMS: " + "; ".join(bad))
+# the Victus is a laptop and often off: its tunnel is noted in the log line, not reported as a problem
+victus = "closed" if subprocess.run(["bash", "-c", "timeout 5 bash -c '</dev/tcp/127.0.0.1/8767'"]).returncode else "up"
+line = f"- {time.strftime('%F %H:%M')} selftest: " + ("all OK" if not bad else "PROBLEMS: " + "; ".join(bad)) + f" (victus tunnel 8767 {victus})"
 open("/home/jarvis/work/data/selftest.log", "a").write(line + "\n")
 if bad: open("/home/jarvis/work/data/jarvis_inbox.md", "a").write(line + "\n")
 print(line)

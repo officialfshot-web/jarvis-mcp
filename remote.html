@@ -25,6 +25,7 @@
 </style></head><body>
 <div class="bar">
   <a href="/">&larr; Jarvis</a>
+  <select id="pc" title="Which PC"><option value="lenovo">Lenovo</option><option value="victus">Victus</option></select>
   <button id="kb" class="on" title="While on, your keyboard types on the PC when this page is focused">Keyboard: on</button>
   <select id="q" title="Picture quality"><option value="960">Fast</option><option value="1280" selected>Sharp</option><option value="1600">Sharper</option></select>
   <button data-k="enter">Enter</button><button data-k="backspace">&#9003;</button><button data-k="esc">Esc</button>
@@ -36,6 +37,9 @@
 <div id="wrap" tabindex="0"><img id="shot" alt="PC screen"></div>
 <script>
 const img = document.getElementById('shot'), msg = document.getElementById('msg'), wrap = document.getElementById('wrap');
+const pcs = document.getElementById('pc');
+pcs.value = new URLSearchParams(location.search).get('pc') === 'victus' ? 'victus' : 'lenovo';
+pcs.onchange = () => { history.replaceState(null, '', '?pc=' + pcs.value); localStorage.pc = pcs.value; refresh(); };
 const q = document.getElementById('q'), txt = document.getElementById('txt'), kb = document.getElementById('kb');
 let kbOn = true, frames = 0, t0 = Date.now(), busy = false, again = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -44,7 +48,7 @@ async function refresh() {
   if (busy) { again = true; return; }
   busy = true;
   try {
-    const r = await fetch('/api/rshot?w=' + q.value, {cache: 'no-store'});
+    const r = await fetch('/api/rshot?pc=' + pcs.value + '&w=' + q.value, {cache: 'no-store'});
     if (r.ok) {
       const u = URL.createObjectURL(await r.blob()), old = img.src;
       img.src = u; if (old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 2000);
@@ -62,7 +66,7 @@ async function loop() { for (;;) { if (document.hidden) { await sleep(1000); con
 
 async function post(kind, body) {
   try {
-    const r = await fetch('/api/remote/' + kind, {method: 'POST',
+    const r = await fetch('/api/remote/' + kind + '?pc=' + pcs.value, {method: 'POST',
       headers: {'Content-Type': 'application/json', 'x-hud': '1'}, body: JSON.stringify(body)});
     if (!r.ok) { const j = await r.json().catch(() => ({})); msg.textContent = 'Input failed: ' + String(j.error || r.status).slice(0, 80); }
   } catch (e) { msg.textContent = 'Input failed: ' + e.message; }

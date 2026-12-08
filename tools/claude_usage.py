@@ -1,7 +1,8 @@
 @mcp.tool()
-def claude_usage() -> str:
+def claude_usage(pc: str = "lenovo") -> str:
     """The owner's Claude plan usage (current session %, weekly %, reset times, credits). Opens claude.ai/settings/usage
     in his logged-in Chrome, reads the text via UI Automation (no screenshot, no AI), then closes only that tab."""
+    use_pc(pc)
     b = base64.b64encode(b"Claude - Google Chrome").decode()
     ps = ("Start-Process chrome -ArgumentList '--profile-directory=Default','https://claude.ai/settings/usage'; Start-Sleep 7; "
           f"$o = py \"$env:USERPROFILE\\jarvis\\uiclick.py\" text - - {b} 2>&1 | Select-Object -Last 1; "

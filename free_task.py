@@ -10,6 +10,7 @@ Every job (spec, files, even partial ones, tokens, result) is saved to ~/jarvis/
 Stdlib only. Keys: GROQ_API_KEY / GEMINI_API_KEY in /etc/jarvis-mcp.env.
 """
 import base64
+import contextvars
 import hashlib
 import json
 import os
@@ -817,7 +818,7 @@ def _learn(goal: str, summary: str) -> None:
         pass
 
 
-def register(mcp, pc, kill: Path):
+def register(mcp, pc, kill: Path, use_pc=lambda name: None):
     """pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershell path, kill switch included)."""
 
     def run_ps(command: str, timeout: int) -> tuple[bool, str]:
@@ -1237,7 +1238,7 @@ def register(mcp, pc, kill: Path):
             finally:
                 CANCEL.clear()
                 BUSY.release()
-        th = threading.Thread(target=go, daemon=True)
+        th = threading.Thread(target=contextvars.copy_context().run, args=(go,), daemon=True)  # keeps the pc= choice
         th.start()
         th.join(AI_SECONDS)
         return box[0] if box else f"still running after {AI_SECONDS}s (build job); check last_result() later"

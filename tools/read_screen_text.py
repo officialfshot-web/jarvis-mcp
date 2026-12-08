@@ -1,7 +1,8 @@
 @mcp.tool()
-def read_screen_text(window: str = "", find: str = "") -> str:
+def read_screen_text(window: str = "", find: str = "", pc: str = "lenovo") -> str:
     """Read text visible in a PC window (default: the window in front) with local Windows OCR. No AI, no tokens.
     find = comma-separated words: return ONLY lines containing them (use it to keep output small)."""
+    use_pc(pc)
     if not find:
         return ocr("read", "", window)
     bw = base64.b64encode(window.encode()).decode() if window else "-"

@@ -117,6 +117,7 @@ Copy-Item "$env:USERPROFILE\.jarvis\start-jarvis-pc.vbs" ([Environment]::GetFold
 & "$env:USERPROFILE\.jarvis\start-jarvis-pc.vbs"
 ```
 Check, on the VM: `curl -s -H "Authorization: Bearer <JARVIS_PC_TOKEN>" http://127.0.0.1:8766/ping` prints `{"ok":true,...}`.
+- A second PC (the Victus) needs its own token (`JARVIS_PC_TOKEN_VICTUS` in `/etc/jarvis-mcp.env`) and its own port, the same at both ends: its `agent.ps1` listens on `http://localhost:8767/` and its `tunnel.ps1` uses `-R 127.0.0.1:8767:localhost:8767` (the agent rejects a Host port that differs from its own). PC tools take `pc="lenovo"|"victus"` (default lenovo).
 
 ---
 
