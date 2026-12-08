@@ -24,6 +24,10 @@ nav{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:cente
 @keyframes blink{50%{opacity:.35}}
 .nb{background:none;border:1px solid rgba(255,255,255,.15);color:#f5f5f7;border-radius:980px;padding:6px 14px;font:inherit;cursor:pointer;text-decoration:none;transition:.2s}
 select.nb option{color:#000}
+#plug{margin:auto;width:min(820px,92vw);max-height:84vh;background:rgba(16,28,36,.96);color:#f5f5f7;border:1px solid rgba(90,200,250,.3);border-radius:18px;padding:20px}
+#plug::backdrop{background:rgba(0,0,0,.6)}
+#plug pre{max-height:56vh;overflow:auto;font:12px/1.5 ui-monospace,monospace;background:#000;padding:12px;border-radius:10px;margin:12px 0;white-space:pre}
+#plug .acts{display:flex;gap:8px;justify-content:flex-end}
 .nb:hover{border-color:var(--holo);box-shadow:0 0 14px -4px var(--holo)}
 .stop{border-color:rgba(255,69,58,.5);color:var(--bad)}
 .stop:hover{background:var(--bad);color:#000;border-color:var(--bad);box-shadow:none}
@@ -50,12 +54,14 @@ select.nb option{color:#000}
   <span class="pill" id="clock"></span>
   <select class="nb" id="pcsel" title="Which PC the screen panel and remote control show"><option value="lenovo">Lenovo</option><option value="victus">Victus</option></select>
   <a class="nb" id="rlink" href="/remote">Remote control</a>
+  <button class="nb" id="plugbtn" hidden>Plugins</button>
   <button class="nb stop" id="kill">Stop everything</button>
 </nav>
 <button class="nb" id="back">← Overview</button>
 <div id="info" class="hide"><h3><span class="dot" id="idot"></span><span id="iname"></span></h3><div id="irows"></div></div>
 <p id="hint">Drag to look around · scroll to zoom · click a panel to fly to it</p>
 <div id="toast"></div>
+<dialog id="plug"><h3 id="pname"></h3><pre id="pcode"></pre><div class="acts"><button class="nb" id="pclose">Close</button><button class="nb stop" id="preject">Reject</button><button class="nb" id="papprove">Approve and install</button></div></dialog>
 <div id="boot"><b>JARVIS</b></div>
 <script type="module">
 import * as THREE from "three";
@@ -339,7 +345,7 @@ function paint() { const sm = summary();
   document.body.dataset.state = sm.down.length ? "bad" : "ok";
   $("odot").className = "dot " + (sm.down.length ? "bad" : "ok"); $("otext").textContent = sm.down.length ? sm.down.join(" · ") : "All systems normal";
   showInfo(); }
-async function poll() { try { S = await api("/api/state"); paint(); } catch (e) { console.error(e); $("odot").className = "dot warn"; $("otext").textContent = "Error: " + (e.message || e); } }
+async function poll() { try { S = await api("/api/state"); paint(); plugs(); } catch (e) { console.error(e); $("odot").className = "dot warn"; $("otext").textContent = "Error: " + (e.message || e); } }
 async function pollH() { try { H = await api("/api/health"); } catch { H = null; } }
 async function pollL() { try { L = await api("/api/lab"); } catch { L = null; } }
 async function pollJ() { try { J = (await api("/api/jobs")).jobs; } catch { J = null; } }
@@ -354,6 +360,18 @@ pcsel.onchange = () => { PC = localStorage.pc = pcsel.value; $("rlink").href = "
 poll(); pollH(); pollW(); pollJ(); pollL(); pollLR(); snap();
 setInterval(poll, 5000); setInterval(pollJ, 5000); setInterval(pollL, 5000); setInterval(pollH, 30000); setInterval(pollLR, 30000); setInterval(pollW, 600000); setInterval(snap, 4000);
 
+// Pending plugins: read the code, then approve (installs + restarts jarvis-mcp) or reject
+function plugs() { const n = S?.pending?.length || 0, b = $("plugbtn"); b.hidden = !n; b.textContent = `Plugins (${n})`; }
+let plugName = null;
+$("plugbtn").onclick = async () => { const ps = S?.pending || []; if (!ps.length) return; plugName = ps[0].name;
+  $("pname").textContent = `${plugName}` + (ps.length > 1 ? ` (1 of ${ps.length})` : ""); $("pcode").textContent = "Loading…"; $("plug").showModal();
+  try { const j = await api("/api/plugin?name=" + encodeURIComponent(plugName)); $("pcode").textContent = j.code ?? j.error; }
+  catch (e) { $("pcode").textContent = "Failed: " + e.message; } };
+$("pclose").onclick = () => $("plug").close();
+async function plugAct(kind, ask) { if (!confirm(ask)) return; $("plug").close();
+  try { toast((await api("/api/action/" + kind, { name: plugName })).text); } catch (e) { toast("Failed: " + e.message); } poll(); }
+$("papprove").onclick = () => plugAct("approve", `Install ${plugName}? It runs inside Jarvis with full access, and Jarvis restarts.`);
+$("preject").onclick = () => plugAct("reject", `Delete the pending ${plugName}?`);
 $("kill").addEventListener("click", async () => { if (!confirm("Stop everything Jarvis is doing?")) return;
   try { toast((await api("/api/action/kill", {})).text || "Stopped"); } catch (e) { toast("Failed: " + e.message); } poll(); });
 </script>
