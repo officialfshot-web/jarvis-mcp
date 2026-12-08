@@ -499,6 +499,10 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _look(scope, receive, send, src)
             return
+        if scope["path"] == "/gesture" and scope["method"] == "POST" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await _gesture(scope, receive, send, src)
+            return
         if cf_ip and not _ip_allowed(cf_ip):
             log.warning("DENY ip %s %s %s", src, scope["method"], scope["path"])
             await JSONResponse({"error": "forbidden"}, status_code=403)(scope, receive, send)
@@ -556,6 +560,34 @@ async def _look(scope, receive, send, src):
     answer = await asyncio.to_thread(mod.look, q)
     log.info("LOOK %s %r", src, q[:60])
     await JSONResponse({"answer": answer})(scope, receive, send)
+
+
+# The glasses key may press only these keys, only on the Lenovo.
+GESTURE_KEYS = {"pinch": "space", "swipe_left": "left", "swipe_right": "right",
+                "swipe_up": "pageup", "swipe_down": "pagedown"}
+
+
+async def _gesture(scope, receive, send, src):
+    """Glasses app hand gesture -> one whitelisted key on the Lenovo (kill switch respected by _pc)."""
+    body = bytearray()
+    async for chunk in Request(scope, receive).stream():
+        body += chunk
+        if len(body) > 200:
+            await JSONResponse({"error": "too long"}, status_code=413)(scope, receive, send)
+            return
+    try:
+        key = GESTURE_KEYS[json.loads(body)["gesture"]]
+    except (ValueError, KeyError, TypeError):
+        await JSONResponse({"error": f"gesture must be one of {sorted(GESTURE_KEYS)}"}, status_code=400)(scope, receive, send)
+        return
+
+    def press():
+        _use_pc("lenovo")
+        return _pc("/key", {"keys": key}, timeout=10)
+
+    r = await asyncio.to_thread(press)
+    log.info("GESTURE %s %s -> %s %s", src, key, "ok" if "error" not in r else "fail", r.get("error", ""))
+    await JSONResponse({"ok": "error" not in r, "key": key, "error": r.get("error")})(scope, receive, send)
 
 
 if __name__ == "__main__":
