@@ -467,6 +467,8 @@ app = mcp.streamable_http_app(
     ),
 )
 EXPECTED = f"Bearer {TOKEN}".encode()
+# Glasses get their own key that can only POST /frame, so the master token never leaves the VM.
+GLASSES = f"Bearer {os.environ['JARVIS_GLASSES_TOKEN']}".encode() if os.environ.get("JARVIS_GLASSES_TOKEN") else b""
 
 
 def _ip_allowed(ip: str) -> bool:
@@ -483,6 +485,11 @@ async def guarded(scope, receive, send):
         headers = dict(scope["headers"])
         cf_ip = headers.get(b"cf-connecting-ip", b"").decode()
         src = cf_ip or "local"
+        # Glasses post from a phone network, so this one path skips the Anthropic-IP check.
+        if scope["path"] == "/frame" and scope["method"] == "POST" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await _save_frame(scope, receive, send)
+            return
         if cf_ip and not _ip_allowed(cf_ip):
             log.warning("DENY ip %s %s %s", src, scope["method"], scope["path"])
             await JSONResponse({"error": "forbidden"}, status_code=403)(scope, receive, send)

@@ -232,7 +232,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (519 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (526 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L60-62
 - _clip L65-66
 - _log_err L74-82: Append the full error to the log; return the log path for the short me
@@ -262,9 +262,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop_everything L395-405: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
 - _stop_mission L408-416
 - _load_plugins L440-455: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L472-477
-- guarded L480-498: Reject requests from outside Anthropic's ranges, or without the right 
-- _save_frame L504-515: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _ip_allowed L474-479
+- guarded L482-505: Reject requests from outside Anthropic's ranges, or without the right 
+- _save_frame L511-522: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 
 ## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
