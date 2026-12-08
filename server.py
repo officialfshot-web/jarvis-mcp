@@ -25,6 +25,7 @@ from pathlib import Path
 import uvicorn
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 TOKEN = os.environ["JARVIS_TOKEN"]
@@ -490,8 +491,28 @@ async def guarded(scope, receive, send):
             log.warning("DENY token %s %s %s", src, scope["method"], scope["path"])
             await JSONResponse({"error": "unauthorized"}, status_code=401)(scope, receive, send)
             return
+        if scope["path"] == "/frame" and scope["method"] == "POST":
+            await _save_frame(scope, receive, send)
+            return
         log.info("ALLOW %s %s %s", src, scope["method"], scope["path"])
     await app(scope, receive, send)
+
+
+FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
+
+
+async def _save_frame(scope, receive, send):
+    """Glasses test app: keep only the newest JPEG (overwrite, no history), one log line per frame."""
+    body = await Request(scope, receive).body()
+    if not body.startswith(b"\xff\xd8") or len(body) > 2_000_000:
+        await JSONResponse({"error": "need a JPEG under 2 MB"}, status_code=400)(scope, receive, send)
+        return
+    FRAME.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FRAME.with_suffix(".tmp")
+    tmp.write_bytes(body)
+    tmp.replace(FRAME)  # atomic, so a reader never sees half a frame
+    log.info("FRAME %d bytes", len(body))
+    await JSONResponse({"ok": True, "bytes": len(body)})(scope, receive, send)
 
 
 if __name__ == "__main__":

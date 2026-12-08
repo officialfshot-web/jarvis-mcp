@@ -225,50 +225,46 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
-## plugins/active/lean.py (53 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
-- _ps L9-24
-- _short L27-35
-- register L38-53
-
-## plugins/pending/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
+## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L10-28
 - _short L31-39
 - register L42-57
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (498 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
-- _path L59-61
-- _clip L64-65
-- _log_err L73-81: Append the full error to the log; return the log path for the short me
-- _tail L84-86
-- _lean_fail L89-96: Short report for a failed command: tails of stdout/stderr, full text l
-- _safe L99-120: Catch any crash in a tool and return a one-line error instead of a hug
-- _safe_tool L126-130
-- run_command L137-152: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
-- read_file L156-161: Read a text file (relative paths are inside ~/work). Reads max_lines f
-- write_file L165-176: Write (or append to) a text file, creating parent folders. Relative pa
-- list_dir L180-183: List a directory (default ~/work). Folders end with '/'.
-- _use_pc L193-196
-- _pc L202-221
-- _pc_ok L227-228
-- pc_screenshot L232-242: Take a screenshot of the user's Windows PC (primary screen). Screensho
-- pc_click L246-249: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
-- pc_type L253-256: Type text on the user's PC into whatever has focus (click the field fi
-- pc_key L260-263: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
-- pc_scroll L267-270: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
-- pc_run_powershell L274-283: Run a PowerShell command on the user's Windows PC as the logged-in use
-- _mission L292-296
-- _feed_tail L299-308
-- lab_status L312-368: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L372-376: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L380-383: List apps published at *.<domain>.
-- unpublish_app L387-390: Take a published app offline (the app keeps running on the VM).
-- stop_everything L394-404: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L407-415
-- _load_plugins L439-454: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L471-476
-- guarded L479-494: Reject requests from outside Anthropic's ranges, or without the right 
+## server.py (519 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+- _path L60-62
+- _clip L65-66
+- _log_err L74-82: Append the full error to the log; return the log path for the short me
+- _tail L85-87
+- _lean_fail L90-97: Short report for a failed command: tails of stdout/stderr, full text l
+- _safe L100-121: Catch any crash in a tool and return a one-line error instead of a hug
+- _safe_tool L127-131
+- run_command L138-153: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
+- read_file L157-162: Read a text file (relative paths are inside ~/work). Reads max_lines f
+- write_file L166-177: Write (or append to) a text file, creating parent folders. Relative pa
+- list_dir L181-184: List a directory (default ~/work). Folders end with '/'.
+- _use_pc L194-197
+- _pc L203-222
+- _pc_ok L228-229
+- pc_screenshot L233-243: Take a screenshot of the user's Windows PC (primary screen). Screensho
+- pc_click L247-250: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
+- pc_type L254-257: Type text on the user's PC into whatever has focus (click the field fi
+- pc_key L261-264: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
+- pc_scroll L268-271: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
+- pc_run_powershell L275-284: Run a PowerShell command on the user's Windows PC as the logged-in use
+- _mission L293-297
+- _feed_tail L300-309
+- lab_status L313-369: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L373-377: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L381-384: List apps published at *.<domain>.
+- unpublish_app L388-391: Take a published app offline (the app keeps running on the VM).
+- stop_everything L395-405: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L408-416
+- _load_plugins L440-455: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L472-477
+- guarded L480-498: Reject requests from outside Anthropic's ranges, or without the right 
+- _save_frame L504-515: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 
 ## smoke_test.py (66 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

@@ -27,6 +27,7 @@ fail() {
 
 # 1. Syntax check every Python file
 for f in $(git ls-files -co --exclude-standard '*.py'); do
+  [ -f "$f" ] || continue  # deleted but still tracked (e.g. an approved plugin moved out of pending/)
   venv/bin/python -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f" 2>/tmp/jarvis-syntax.err \
     || fail "syntax error in $f: $(tail -n 2 /tmp/jarvis-syntax.err)"
 done
