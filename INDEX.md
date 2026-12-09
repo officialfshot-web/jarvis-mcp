@@ -41,7 +41,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L466-521
 - start L524-525
 
-## free_task.py (1434 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1435 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L54-61: (command, arg) when the goal is a plain YouTube request, else None.
 - _log L206-212
 - _stats L215-219
@@ -91,7 +91,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _recipe_drop L816-822
 - _learned L825-830
 - _learn L833-848: After a failed job, a free model writes one short general lesson (max 
-- register L851-1381: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- register L851-1382: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (354 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L37-48
@@ -263,7 +263,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (611 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (631 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -297,7 +297,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - guarded L487-518: Reject requests from outside Anthropic's ranges, or without the right 
 - _save_frame L524-540: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 - _look L543-562: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L574-607: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _gesture L575-627: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

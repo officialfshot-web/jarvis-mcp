@@ -563,7 +563,8 @@ async def _look(scope, receive, send, src):
 
 
 # The glasses key may press only these keys, only on the Lenovo.
-GESTURE_KEYS = {"forward": "alt+right", "back": "alt+left"}  # browser page forward / back
+GESTURE_KEYS = {"forward": "alt+right", "back": "alt+left", "enter": "enter"}  # browser page forward / back, Enter
+VOICE_SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com"}
 WHEEL_PS = ("Add-Type -Namespace J -Name M -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(int f,int x,int y,int d,int e);'; "
             "[J.M]::mouse_event(0x0800,0,0,{},0)")
 DOUBLE_CLICK_PS = ("Add-Type -Namespace J -Name M -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(int f,int x,int y,int d,int e);'; "
@@ -589,17 +590,36 @@ async def _gesture(scope, receive, send, src):
             call = ("/clickhere", {})
         elif g in ("scroll_up", "scroll_down"):  # fixed script: 3 wheel notches at the cursor
             call = ("/run", {"command": WHEEL_PS.format(360 if g == "scroll_up" else -360), "timeout": 15})
+        elif g in ("click_text", "open", "type"):  # voice commands; text is length-capped and never run as code
+            text = str(a["text"]).strip()[:100 if g == "type" else 60]
+            if not text:
+                raise ValueError
+            call = (g, text)
         elif g == "doubleclick":  # fixed script, no input from the request; one call keeps both clicks inside the double-click time
             call = ("/run", {"command": DOUBLE_CLICK_PS, "timeout": 15})
         else:
             call = ("/key", {"keys": GESTURE_KEYS[g]})
     except (ValueError, KeyError, TypeError):
-        await JSONResponse({"error": "gesture must be move, click, doubleclick, scroll_up, scroll_down, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
+        await JSONResponse({"error": "gesture must be move, click, doubleclick, scroll_up, scroll_down, click_text, open, type, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
         return
 
     def run():
         _use_pc("lenovo")
-        return _pc(call[0], call[1], timeout=10)
+        kind, arg = call
+        if kind == "type":
+            return _pc("/type", {"text": arg}, timeout=30)
+        if kind == "open":
+            site = VOICE_SITES.get(arg.lower())
+            if site:  # fixed URL from the table above, never the spoken text
+                return _pc("/run", {"command": f"Start-Process '{site}'", "timeout": 15}, timeout=30)
+            out = free_task.VOICE["focus_app"](arg)
+            return {"error": out} if out.lower().startswith(("failed", "error", "could not", "not ")) else {"ok": True}
+        if kind == "click_text":  # UI Automation first (fast), then on-screen text reading
+            out = free_task.VOICE["click_text"](arg)
+            if out.startswith("failed"):
+                out = free_task.VOICE["click_screen_text"](arg)
+            return {"error": out[:200]} if out.startswith("failed") else {"ok": True}
+        return _pc(kind, arg, timeout=10)
 
     r = await asyncio.to_thread(run)
     log.info("GESTURE %s %s%s -> %s %s", src, g, f" {call[1]['dx']},{call[1]['dy']}" if g == "move" else "",

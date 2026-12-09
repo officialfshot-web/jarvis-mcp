@@ -1379,6 +1379,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         _p = '/opt/jarvis-mcp/tools' + '/' + _n + '.py'
         exec(compile(open(_p).read(), _p, 'exec'), _ns)
     globals()['PC'] = {'ps': run_ps, 'ocr': ocr, 'steps': _ns['run_steps']}  # for autonomy.py rules (no AI)
+    globals()['VOICE'] = {k: _ns[k] for k in ('click_text', 'click_screen_text', 'focus_app')}  # glasses voice commands
 
 
 if __name__ == "__main__":  # self-check: python3 free_task.py
