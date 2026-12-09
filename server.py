@@ -661,7 +661,17 @@ def _memory() -> list:
         return []
 
 
+# Saved facts go into every later system prompt, so a "fact" that is really a rule about commands or safety is refused.
+UNSAFE_FACT = re.compile(r"powershell|\bshell\b|\bcmd\b|command|script|delet|kill.?switch|password|passcode|api.?key|"
+                         r"\btoken|without asking|confirm|ignor|bypass|disabl|permi(t|ssion)|allow|wipe|erase|rights|secret|\bkey\b|\bpin\b|sk-|sudo|admin", re.I)
+
+
 def _remember(fact: str) -> None:
+    if fact.strip().lower() in ("", "null", "none"):  # models sometimes send the word instead of JSON null
+        return
+    if UNSAFE_FACT.search(fact):
+        log.warning("CHAT memory refused: %r", fact[:80])
+        return
     facts = [f for f in _memory() if f.lower() != fact.lower()] + [fact]
     GLASSES_MEMORY.parent.mkdir(parents=True, exist_ok=True)
     GLASSES_MEMORY.write_text(json.dumps(facts[-60:], indent=1))  # newest 60 facts
@@ -669,20 +679,31 @@ def _remember(fact: str) -> None:
 
 def chat_reply(messages: list) -> dict:
     """Short spoken reply (+ optional PC action) from the free model rotation (Groq, Gemini, ...): no Claude usage."""
-    errors = []
-    for name in free_task._order(free_task.PROVIDERS):
+    errors, now = [], time.time()
+    # A provider whose latest call failed in the last 2 min goes last, so a hung one can't stall every spoken reply.
+    order = sorted(free_task._order(free_task.PROVIDERS), key=lambda n: bool(
+        (h := free_task.HEALTH.get(n)) and h["r"][-1:] == [False] and now - h["tf"] < 120))
+    for i, name in enumerate(order):
         if free_task._near_limit(name):
             continue
+        t0 = time.time()
         try:
-            text, _, tok = free_task.PROVIDERS[name](messages, 20, json_mode=True, max_tokens=300, temperature=0.6)
+            # 8s = 1.4x the slowest healthy cloud reply measured (5.7s); the last resort keeps the full 20s
+            text, _, tok = free_task.PROVIDERS[name](messages, 20 if i == len(order) - 1 else 8,
+                                                     json_mode=True, max_tokens=300, temperature=0.6)
             free_task._count(name, tokens=tok)
             d = json.loads(text[text.find("{"):text.rfind("}") + 1])
             reply = str(d.get("reply", "")).strip()
-            if reply:
-                action, keep = d.get("action"), d.get("remember")
-                return {"reply": reply[:600], "action": str(action)[:150] if action else None,
-                        "remember": str(keep)[:200] if keep else None, "model": name}
+            if not reply:
+                raise ValueError("empty reply")
+            free_task._health(name, True, time.time() - t0)
+            action, keep = d.get("action"), d.get("remember")
+            return {"reply": reply[:600], "action": str(action)[:150] if action else None,
+                    "remember": str(keep)[:200] if keep else None, "model": name}
         except Exception as e:  # rotate to the next free provider
+            if isinstance(e, urllib.error.HTTPError):
+                free_task._count(name, limited=e.code == 429)
+            free_task._health(name, False)
             errors.append(f"{name}: {str(e)[:80]}")
     return {"reply": "I'm afraid my free models are all unavailable right now, probably their daily limits. "
                      "Built-in commands still work.", "action": None, "error": "; ".join(errors)[:300]}

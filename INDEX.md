@@ -263,7 +263,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (722 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (743 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -299,13 +299,18 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _look L547-566: Glasses app asks about its newest frame; free models on the Victus ans
 - _gesture L579-638: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
 - _memory L657-661
-- _remember L664-667
-- chat_reply L670-688: Short spoken reply (+ optional PC action) from the free model rotation
-- _chat L691-718: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _remember L669-677
+- chat_reply L680-709: Short spoken reply (+ optional PC action) from the free model rotation
+- _chat L712-739: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
 - status L72-79
+
+## test_voice.py (47 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
+- limited L10-11
+- hangs L12-13
+- calls L17-22
 
 ## tools/cancel_task.py (14 lines) - 
 - cancel_task L2-13: Stop ONLY the AI PC job running now (do_task / free_task), without the
