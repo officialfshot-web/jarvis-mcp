@@ -503,6 +503,10 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _gesture(scope, receive, send, src)
             return
+        if scope["path"] == "/chat" and scope["method"] == "POST" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await _chat(scope, receive, send, src)
+            return
         if cf_ip and not _ip_allowed(cf_ip):
             log.warning("DENY ip %s %s %s", src, scope["method"], scope["path"])
             await JSONResponse({"error": "forbidden"}, status_code=403)(scope, receive, send)
@@ -632,6 +636,62 @@ async def _gesture(scope, receive, send, src):
     log.info("GESTURE %s %s%s -> %s %s", src, g, f" {call[1]['dx']},{call[1]['dy']}" if g == "move" else "",
              "ok" if "error" not in r else "fail", r.get("error", ""))
     await JSONResponse({"ok": "error" not in r, "key": g, "error": r.get("error"), "result": r.get("result")})(scope, receive, send)
+
+
+CHAT_SYSTEM = (
+    "You are Jarvis, a calm, witty British butler-style AI assistant. The user talks to you through smart glasses "
+    "and hears your reply spoken aloud, so answer in one or two short, natural sentences: no lists, no markdown, "
+    "no emojis. You can operate the user's Lenovo Windows PC (open apps and sites, click, type, search, play media). "
+    "If the user wants something done on the PC, set \"action\" to a short plain instruction for the PC "
+    "(for example \"open Spotify and play liked songs\") and say briefly that you're on it; otherwise \"action\" is null. "
+    "Never put shell commands in action and never offer to delete files. "
+    "If the message reports that something failed, explain in plain words why it most likely failed and what to try. "
+    "Reply only with JSON: {\"reply\": \"...\", \"action\": null}"
+)
+
+
+def chat_reply(messages: list) -> dict:
+    """Short spoken reply (+ optional PC action) from the free model rotation (Groq, Gemini, ...): no Claude usage."""
+    errors = []
+    for name in free_task._order(free_task.PROVIDERS):
+        if free_task._near_limit(name):
+            continue
+        try:
+            text, _, tok = free_task.PROVIDERS[name](messages, 20, json_mode=True, max_tokens=300, temperature=0.6)
+            free_task._count(name, tokens=tok)
+            d = json.loads(text[text.find("{"):text.rfind("}") + 1])
+            reply = str(d.get("reply", "")).strip()
+            if reply:
+                action = d.get("action")
+                return {"reply": reply[:600], "action": str(action)[:150] if action else None, "model": name}
+        except Exception as e:  # rotate to the next free provider
+            errors.append(f"{name}: {str(e)[:80]}")
+    return {"reply": "I'm afraid my free models are all unavailable right now, probably their daily limits. "
+                     "Built-in commands still work.", "action": None, "error": "; ".join(errors)[:300]}
+
+
+async def _chat(scope, receive, send, src):
+    """Glasses conversation: {"message": str, "history": [{"role": "user"|"assistant", "content": str}]}."""
+    body = bytearray()
+    async for chunk in Request(scope, receive).stream():
+        body += chunk
+        if len(body) > 8000:
+            await JSONResponse({"error": "too long"}, status_code=413)(scope, receive, send)
+            return
+    try:
+        a = json.loads(body)
+        msg = str(a["message"]).strip()[:1000]
+        hist = [{"role": "assistant" if h.get("role") == "assistant" else "user", "content": str(h.get("content", ""))[:500]}
+                for h in list(a.get("history") or [])[-8:] if isinstance(h, dict)]
+        if not msg:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        await JSONResponse({"error": "need {message, history?}"}, status_code=400)(scope, receive, send)
+        return
+    messages = [{"role": "system", "content": CHAT_SYSTEM}, *hist, {"role": "user", "content": msg}]
+    r = await asyncio.to_thread(chat_reply, messages)
+    log.info("CHAT %s via %s, action=%s", src, r.get("model", "none"), bool(r.get("action")))
+    await JSONResponse(r)(scope, receive, send)
 
 
 if __name__ == "__main__":
