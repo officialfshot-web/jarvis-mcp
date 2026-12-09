@@ -146,7 +146,7 @@ def state(req):  # sync: Starlette runs it in a thread, so the network probes do
     today = time.strftime("%Y%m%d")
     spent = sum((m.get("cost_usd") or 0) for m in ms if m["id"].startswith(today))
     return JSONResponse({"missions": ms, "system": system(), "pc_online": pc_online(), "pcs": {n: pc_online(n) for n in PCS}, "today_cost_usd": spent,
-                         "pending": pending_plugins(), "lab": lab(), "heal": last_heal(), "now": time.time(),
+                         "pending": pending_plugins(), "facts": pending_facts(), "lab": lab(), "heal": last_heal(), "now": time.time(),
                          "killswitch": json.loads(KILL.read_text()) if KILL.exists() else None,
                          "incidents": [{k: i[k] for k in ("id", "what", "unit", "created", "status")}
                                        for i in incidents() if i["status"] in ("open", "investigating")]})
@@ -194,6 +194,35 @@ def plugin_file(name: str) -> Path:
 def pending_plugins() -> list[dict]:
     files = [*(PLUGINS / "pending").glob("*.py"), *(PLUGINS / "pending").glob("heal_*.sh")]
     return [{"name": f.name, "bytes": f.stat().st_size, "modified": f.stat().st_mtime} for f in sorted(files)]
+
+
+FACTS_PENDING = Path("/home/jarvis/work/glasses/pending_facts.json")  # written by server.py _remember
+FACTS_MEMORY = Path("/home/jarvis/work/glasses/memory.json")  # what the glasses chat actually uses
+
+
+def _facts(path: Path) -> list:
+    try:
+        return list(json.loads(path.read_text()))
+    except (OSError, ValueError):
+        return []
+
+
+def pending_facts() -> list[dict]:
+    return [{"fact": f} for f in _facts(FACTS_PENDING)]
+
+
+def fact_action(kind: str, fact: str) -> str:
+    """Approve (fact_ok: move into memory.json, newest 60) or discard (fact_no) one pending glasses fact."""
+    # shortcut: no file lock with server.py; a fact proposed in the same few ms as a click can be dropped. Lock if that shows up.
+    pending = _facts(FACTS_PENDING)
+    if fact not in pending:
+        raise ValueError("no such pending fact")
+    FACTS_PENDING.write_text(json.dumps([f for f in pending if f != fact], indent=1))
+    if kind == "fact_no":
+        return f"Discarded: {fact}"
+    memory = [f for f in _facts(FACTS_MEMORY) if f.lower() != fact.lower()] + [fact]
+    FACTS_MEMORY.write_text(json.dumps(memory[-60:], indent=1))
+    return f"Saved for the glasses chat: {fact}"
 
 
 INCIDENTS = Path("/var/lib/jarvis-alerts/incidents.json")
@@ -271,6 +300,11 @@ async def action(req):
     if kind == "reject":
         subprocess.run(["sudo", "rm", "-f", str(plugin_file(body["name"]))], check=True)
         return JSONResponse({"text": f"Rejected {body['name']}"})
+    if kind in ("fact_ok", "fact_no"):
+        try:
+            return JSONResponse({"text": fact_action(kind, str(body["fact"]))})
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
     if kind == "start":
         return JSONResponse({"text": mcp_tool("mission_start", {"goal": body["goal"], "name": body.get("name", "")})})
     if kind == "kill":

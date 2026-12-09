@@ -93,7 +93,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _learn L833-848: After a failed job, a free model writes one short general lesson (max 
 - register L851-1382: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
-## hud.py (354 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
+## hud.py (388 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L37-48
 - mcp_tool L51-59
 - pc L62-68
@@ -110,15 +110,18 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - screen L175-182
 - plugin_file L188-191
 - pending_plugins L194-196
-- incidents L218-219
-- incident_action L222-237
-- plugin L240-244
-- approve L247-261
-- action L264-287
-- remote_page L294-295
-- rshot L298-308
-- remote_input L311-335
-- guarded L346-350
+- _facts L203-207
+- pending_facts L210-211
+- fact_action L214-225: Approve (fact_ok: move into memory.json, newest 60) or discard (fact_n
+- incidents L247-248
+- incident_action L251-266
+- plugin L269-273
+- approve L276-290
+- action L293-321
+- remote_page L328-329
+- rshot L332-342
+- remote_input L345-369
+- guarded L380-384
 
 ## hud_ext.py (544 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
 - service_state L56-61
@@ -263,7 +266,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (743 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (749 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -298,16 +301,16 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _save_frame L528-544: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 - _look L547-566: Glasses app asks about its newest frame; free models on the Victus ans
 - _gesture L579-638: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L657-661
-- _remember L669-677
-- chat_reply L680-709: Short spoken reply (+ optional PC action) from the free model rotation
-- _chat L712-739: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _memory L658-662
+- _remember L670-682
+- chat_reply L685-714: Short spoken reply (+ optional PC action) from the free model rotation
+- _chat L717-745: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
 - status L72-79
 
-## test_voice.py (47 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
+## test_voice.py (64 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11
 - hangs L12-13
 - calls L17-22

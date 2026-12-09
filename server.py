@@ -652,11 +652,12 @@ CHAT_SYSTEM = (
     "Reply only with JSON: {\"reply\": \"...\", \"action\": null, \"remember\": null}"
 )
 GLASSES_MEMORY = Path("/home/jarvis/work/glasses/memory.json")
+GLASSES_PENDING = GLASSES_MEMORY.with_name("pending_facts.json")  # proposed facts waiting for approval in the HUD
 
 
-def _memory() -> list:
+def _memory(path: Path | None = None) -> list:
     try:
-        return list(json.loads(GLASSES_MEMORY.read_text()))
+        return list(json.loads((path or GLASSES_MEMORY).read_text()))
     except (OSError, ValueError):
         return []
 
@@ -672,9 +673,13 @@ def _remember(fact: str) -> None:
     if UNSAFE_FACT.search(fact):
         log.warning("CHAT memory refused: %r", fact[:80])
         return
-    facts = [f for f in _memory() if f.lower() != fact.lower()] + [fact]
-    GLASSES_MEMORY.parent.mkdir(parents=True, exist_ok=True)
-    GLASSES_MEMORY.write_text(json.dumps(facts[-60:], indent=1))  # newest 60 facts
+    if any(f.lower() == fact.lower() for f in _memory()):
+        return
+    # Only facts approved in the HUD reach memory.json and the chat prompt (a word filter can't catch every phrasing).
+    pending = [f for f in _memory(GLASSES_PENDING) if f.lower() != fact.lower()] + [fact]
+    GLASSES_PENDING.parent.mkdir(parents=True, exist_ok=True)
+    GLASSES_PENDING.write_text(json.dumps(pending[-30:], indent=1))  # newest 30 proposals
+    log.info("CHAT memory proposed, waiting for HUD approval: %r", fact[:80])
 
 
 def chat_reply(messages: list) -> dict:
@@ -726,6 +731,7 @@ async def _chat(scope, receive, send, src):
             raise ValueError
         if a.get("forget"):  # "Jarvis, forget everything"
             GLASSES_MEMORY.unlink(missing_ok=True)
+            GLASSES_PENDING.unlink(missing_ok=True)
     except (ValueError, KeyError, TypeError):
         await JSONResponse({"error": "need {message, history?}"}, status_code=400)(scope, receive, send)
         return
