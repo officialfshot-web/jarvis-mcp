@@ -598,8 +598,8 @@ async def _gesture(scope, receive, send, src):
         return _pc(call[0], call[1], timeout=10)
 
     r = await asyncio.to_thread(run)
-    if g != "move":
-        log.info("GESTURE %s %s -> %s %s", src, g, "ok" if "error" not in r else "fail", r.get("error", ""))
+    log.info("GESTURE %s %s%s -> %s %s", src, g, f" {call[1]['dx']},{call[1]['dy']}" if g == "move" else "",
+             "ok" if "error" not in r else "fail", r.get("error", ""))
     await JSONResponse({"ok": "error" not in r, "key": g, "error": r.get("error")})(scope, receive, send)
 
 
