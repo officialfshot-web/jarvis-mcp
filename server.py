@@ -563,12 +563,12 @@ async def _look(scope, receive, send, src):
 
 
 # The glasses key may press only these keys, only on the Lenovo.
-GESTURE_KEYS = {"pinch": "space", "swipe_left": "left", "swipe_right": "right",
-                "swipe_up": "pageup", "swipe_down": "pagedown"}
+GESTURE_KEYS = {"forward": "alt+right", "back": "alt+left"}  # browser page forward / back
 
 
 async def _gesture(scope, receive, send, src):
-    """Glasses app hand gesture -> one whitelisted key on the Lenovo (kill switch respected by _pc)."""
+    """Glasses app hand gesture -> whitelisted action on the Lenovo (kill switch respected by _pc).
+    {"gesture": "forward"|"back"|"click"} or {"gesture": "move", "dx": int, "dy": int} (pixels, clamped)."""
     body = bytearray()
     async for chunk in Request(scope, receive).stream():
         body += chunk
@@ -576,18 +576,26 @@ async def _gesture(scope, receive, send, src):
             await JSONResponse({"error": "too long"}, status_code=413)(scope, receive, send)
             return
     try:
-        key = GESTURE_KEYS[json.loads(body)["gesture"]]
+        a = json.loads(body)
+        g = a["gesture"]
+        if g == "move":
+            call = ("/move", {"dx": max(-400, min(400, int(a["dx"]))), "dy": max(-400, min(400, int(a["dy"])))})
+        elif g == "click":
+            call = ("/clickhere", {})
+        else:
+            call = ("/key", {"keys": GESTURE_KEYS[g]})
     except (ValueError, KeyError, TypeError):
-        await JSONResponse({"error": f"gesture must be one of {sorted(GESTURE_KEYS)}"}, status_code=400)(scope, receive, send)
+        await JSONResponse({"error": "gesture must be move, click, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
         return
 
-    def press():
+    def run():
         _use_pc("lenovo")
-        return _pc("/key", {"keys": key}, timeout=10)
+        return _pc(call[0], call[1], timeout=10)
 
-    r = await asyncio.to_thread(press)
-    log.info("GESTURE %s %s -> %s %s", src, key, "ok" if "error" not in r else "fail", r.get("error", ""))
-    await JSONResponse({"ok": "error" not in r, "key": key, "error": r.get("error")})(scope, receive, send)
+    r = await asyncio.to_thread(run)
+    if g != "move":
+        log.info("GESTURE %s %s -> %s %s", src, g, "ok" if "error" not in r else "fail", r.get("error", ""))
+    await JSONResponse({"ok": "error" not in r, "key": g, "error": r.get("error")})(scope, receive, send)
 
 
 if __name__ == "__main__":

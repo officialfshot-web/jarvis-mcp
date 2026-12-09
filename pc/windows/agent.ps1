@@ -95,6 +95,9 @@ function Handle($path, $a) {
   switch ($path) {
     '/screenshot' { return Get-Shot ([int]$a.width) }
     '/click'  { [JIn]::Click((PX $a $a.x), (PX $a $a.y), [string]$(if ($a.button) { $a.button } else { 'left' }), [int]$(if ($a.clicks) { $a.clicks } else { 1 })); return @{ ok = $true } }
+    '/move'   { Add-Type -AssemblyName System.Windows.Forms; $c = [System.Windows.Forms.Cursor]::Position; [void][JIn]::SetCursorPos($c.X + [int]$a.dx, $c.Y + [int]$a.dy); return @{ ok = $true } }
+    '/clickhere' { Add-Type -AssemblyName System.Windows.Forms; $c = [System.Windows.Forms.Cursor]::Position; [JIn]::Click($c.X, $c.Y, 'left', 1); return @{ ok = $true } }
+
     '/scroll' { [JIn]::Scroll((PX $a $a.x), (PX $a $a.y), [int]$a.amount); return @{ ok = $true } }
     '/type'   { [JIn]::Type([string]$a.text); return @{ ok = $true } }
     '/key' {
