@@ -118,11 +118,14 @@ UI_WORDS = re.compile(r"\b(page|site|website|dashboard|hud|ui|app|landing|html|c
 
 PLAN_SYS = """You are a senior product designer and front-end architect. Turn the user's short goal for their
 Windows PC into a precise spec. Reply with ONLY a JSON object, no prose, no code fences:
-{"mode": "build" | "action", "ui": true | false, "style_ref": "<one real-world style reference or empty>",
+{"mode": "build" | "edit" | "action", "ui": true | false, "style_ref": "<one real-world style reference or empty>",
  "spec": "<markdown spec>", "files": ["<exact absolute Windows path>", ...],
- "open": "<file path or URL to open in Chrome when done, or empty>"}
+ "open": "<file path or URL to open in Chrome when done, or empty>",
+ "edit": ["<exact absolute path of an EXISTING file to change>", ...], "check": "<command from the goal that verifies the edit, or empty>", "cwd": "<folder to run check in>"}
 - "build" when the goal means creating files (pages, apps, scripts, documents): list every file in "files".
   "action" when it only means operating the PC (open apps, type, click, run commands): "files" is [].
+  "edit" when the goal changes files that ALREADY exist (never "build" or "action" for those: build rewrites
+  whole files): list them in "edit", "files" is [], put the goal's verify command in "check", folder in "cwd".
   "ui" is true when the result is something people look at (page, app, dashboard, game).
 - User profile: {home}. Desktop: {desktop}. Use exact full paths inside the profile only (a new folder on the
   Desktop for multi-file projects). Prefer ONE self-contained HTML file (inline CSS/JS, opens from file://,
@@ -256,6 +259,33 @@ def stats_line() -> str:
                      + (f"/{day[n + '_429']}x429" if day.get(n + "_429") else "") for n in DAILY_TOKENS)
     return (f"Free models today: {prov}; jobs {len(jobs)} ({build} build, {len(jobs) - build} action, "
             f"{sum(bool(j.get('ok')) for j in jobs)} ok)")
+
+
+EDIT_SYS = """You edit existing files on a Windows PC. Reply with ONLY a JSON object, no prose, no code fences:
+{"edits": [{"path": "<exact path from the file list>", "old": "<text copied exactly from the file>", "new": "<replacement>"}],
+ "summary": "<one line: what changed>"}
+- "old" is copied character for character from the CURRENT file and appears exactly once in it; add surrounding
+  lines until it is unique. To replace a whole function, put its full current text in "old".
+- Change only what the goal asks and keep every other line. Reuse the file's own helpers, names, constants and
+  patterns; never invent functions, opcodes or APIs the file does not already use or define.
+- Write complete code: no placeholders, no "..." and no TODOs.
+- When a check failed, its output follows the files: fix the cause with new edits against the current text."""
+EDIT_ROUNDS = 3  # edit -> check -> feed the error back; after the last round the original is restored
+READ_CHUNK = 16000  # base64 chars read from the PC per call
+EDIT_WORDS = re.compile(r"\b(edit|modify|replace|rewrite|fix|update|change)\b", re.I)
+
+
+def _apply(text: str, edits: list) -> tuple[str, list]:
+    """Apply {old, new} edits in order. One whose old text is missing or not unique is skipped and reported."""
+    bad = []
+    for e in edits:
+        old, new = str(e.get("old", "")), str(e.get("new", ""))
+        n = text.count(old) if old else 0
+        if n != 1:
+            bad.append(f"old text {'not found' if n == 0 else f'found {n} times'}: {old[:80]!r}")
+            continue
+        text = text.replace(old, new)
+    return text, bad
 
 
 def _blocked(cmd: str, goal: str) -> str | None:
@@ -977,6 +1007,78 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             raise RuntimeError(f"write of {path} came out wrong: {out[-150:]}")
         return len(data)
 
+    def download(path: str, deadline: float) -> str:
+        """Read a file from the PC as base64 in chunks (no output-size or encoding surprises)."""
+        get = "$b=[Convert]::ToBase64String([IO.File]::ReadAllBytes('" + path.replace("'", "''") + "')); "
+        b64, i, n = "", 0, None
+        while n is None or i < n:
+            if deadline - time.time() < 10:
+                raise TimeoutError(f"hit the time limit while reading {path}")
+            ok, out = run_ps(get + f'"$($b.Length):" + $b.Substring({i}, [Math]::Min({READ_CHUNK}, $b.Length - {i}))', 60)
+            body = "".join(x.strip() for x in out.split("\n")[1:]).split(":", 1)
+            if not ok or len(body) != 2 or not body[0].isdigit():
+                raise RuntimeError(f"read of {path} failed: {out[-150:]}")
+            n, b64, i = int(body[0]), b64 + body[1], i + READ_CHUNK
+        return base64.b64decode(b64).decode("utf-8")
+
+    def edit(goal: str, plan: dict, home: str, t0: float, jid: str, job: dict) -> tuple[bool, str]:
+        """Change existing files with exact find/replace edits, run the goal's check and feed failures back
+        (EDIT_ROUNDS times). A backup <file>.jarvis-bak is written first; if the check never passes, the
+        original is restored. Never rewrites a whole file from memory."""
+        deadline = t0 + BUILD_SECONDS
+        paths = [p for p in (_safe_path(x, home) for x in plan.get("edit") or []) if p]
+        if not paths:
+            return False, "plan listed no existing files inside the user profile"
+        check = str(plan.get("check") or "").strip()
+        why = _blocked(check, goal) if check else None
+        if why:
+            return False, f"check command blocked ({why})"
+        cwd = (_safe_path(plan.get("cwd"), home) or paths[0].rsplit("\\", 1)[0]).replace("'", "''")
+        raw = {p: download(p, deadline) for p in paths}
+        crlf = {p: "\r\n" in c for p, c in raw.items()}
+        orig = {p: c.replace("\r\n", "\n") for p, c in raw.items()}
+        for p, c in raw.items():
+            upload(p + ".jarvis-bak", c, jid, deadline)  # the user's copy is safe whatever happens next
+        put = lambda p, c: upload(p, c.replace("\n", "\r\n") if crlf[p] else c, jid, deadline)
+        name = lambda p: p.rsplit("\\", 1)[-1]
+        cur, sent, note, out = dict(orig), dict(orig), "", ""
+        for rnd in range(1, EDIT_ROUNDS + 1):
+            body = "\n\n".join(f"=== {p} ===\n{c}" for p, c in cur.items())
+            data = _call(["gemini", "groq", "qwen", "gemini2", "openrouter"], [
+                {"role": "system", "content": _rules(EDIT_SYS, "code") + _learned()},
+                {"role": "user", "content": f"Goal: {goal}\n\nSpec:\n{plan.get('spec', '')}\n\nFiles:\n{body}{note}"}],
+                deadline - 90, job, "edit", temperature=0.2)
+            bad = []
+            for e in data.get("edits") or []:
+                want = str(e.get("path", "")).replace("/", "\\").lower()
+                p = next((k for k in cur if k.lower() == want), paths[0] if len(paths) == 1 else None)
+                if not p:
+                    bad.append(f"unknown path {e.get('path')!r}")
+                    continue
+                cur[p], b = _apply(cur[p], [e])
+                bad += b
+            for p in cur:
+                if cur[p] != sent[p]:
+                    put(p, cur[p])
+                    sent[p] = cur[p]
+            _log(f"[{jid}] EDIT round {rnd} via {job['providers'].get('edit')}: "
+                 f"{len(data.get('edits') or [])} edit(s), {len(bad)} skipped")
+            ok, out = run_ps(f"Set-Location -LiteralPath '{cwd}'; {check}; if (-not $?) {{ exit 1 }}", 120) \
+                if check else (True, "no check given")
+            if ok and cur != orig:
+                job["files"] = {p: c for p, c in cur.items() if c != orig[p]}
+                job["info"]["summary"] = str(data.get("summary", ""))[:200]
+                return True, (f"edited {', '.join(map(name, job['files']))} in {rnd} round(s) via "
+                              f"{job['providers'].get('edit')}, {'check passed' if check else 'no check'}"
+                              + (f", {len(bad)} edit(s) skipped" if bad else "") + "; backup *.jarvis-bak")
+            note = (f"\n\nRound {rnd} result (the files above are the current text):\n"
+                    + "".join(b + "\n" for b in bad[:8]) + ("No change was applied.\n" if cur == orig else "")
+                    + (f"Check `{check}` failed:\n{_trim(out, 1500)}" if not ok else ""))
+        for p in cur:
+            if sent[p] != orig[p]:
+                put(p, orig[p])
+        return False, f"check still failing after {EDIT_ROUNDS} rounds; original restored ({_trim(out, 120)})"
+
     def build(goal: str, plan: dict, home: str, t0: float, jid: str, job: dict) -> tuple[bool, str]:
         deadline = t0 + BUILD_SECONDS
         spec, want = str(plan.get("spec", "")), [p for p in plan.get("files", []) if _safe_path(p, home)]
@@ -1148,7 +1250,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
             college("job", "local" if "recipe replayed" in summary else "model", goal, line, ok=ok, mode=mode,
                     secs=secs, tokens=sum(job["tokens"].values()))
-            if not ok and mode == "action" and "kill switch" not in summary and "stopped" not in summary:
+            if not ok and mode in ("action", "edit") and "kill switch" not in summary and "stopped" not in summary:
                 import threading
                 threading.Thread(target=_learn, args=(goal, summary), daemon=True).start()
             return line
@@ -1164,7 +1266,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         lines = (env.split("\n", 1)[1] if "\n" in env else "").splitlines() + ["", "", ""]
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         pick, pb = brain.mode_pick(_mode_model(), goal)
-        local = pick == "action" and brain.shadow_ready(_college_rows(), "mode")[0]
+        local = pick == "action" and not EDIT_WORDS.search(goal) and brain.shadow_ready(_college_rows(), "mode")[0]
         try:
             t1 = time.time()
             if local:  # proved in shadow: skip the spec call for plain action jobs
@@ -1177,16 +1279,16 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         except Exception as e:
             return finish(False, f"plan stage failed ({e})"[:300])
         spec = str(plan.get("spec", ""))
-        mode = "build" if plan.get("files") else "action"
+        mode = "edit" if plan.get("edit") else "build" if plan.get("files") else "action"
         if local:
             college("mode", "local", goal, "action", p=pb)
         else:  # shadow: only an "action" pick would skip the call, so that is what gets graded
             college("mode", "shadow", goal, pick, actual=mode, p=pb, agree=(mode == "action") if pick == "action" else None)
-            _mode_model().add(goal, mode)
+            _mode_model().add(goal, "action" if mode == "action" else "build")  # Mode knows 2 classes
         _log(f"[{jid}] SPEC via {job['providers']['plan']} {time.time() - t1:.1f}s mode={mode} ref={plan.get('style_ref')!r} files={plan.get('files')}")
-        if mode == "build":
+        if mode in ("build", "edit"):
             try:
-                return finish(*build(goal, plan, home, t0, jid, job))
+                return finish(*(edit if mode == "edit" else build)(goal, plan, home, t0, jid, job))
             except Exception as e:
                 saved = f"; partial files saved in {JOBS / jid}" if job["files"] or job["partial"] else ""
                 return finish(False, f"build failed ({type(e).__name__}: {str(e)[:200]}){saved}")
@@ -1285,6 +1387,9 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert _json('{"steps": [1]}\n\n{"steps": [2]}') == {"steps": [1]}  # "Extra data" case
     assert _json('x {bad} y ```json\n{"a": {"b": 1}}\n``` z') == {"a": {"b": 1}}
     h = r"C:\Users\kev"
+    assert _apply("a b a", [{"old": "b", "new": "c"}]) == ("a c a", [])
+    assert _apply("a b a", [{"old": "a", "new": "x"}])[0] == "a b a"  # not unique: skipped
+    assert _apply("ab", [{"old": "z", "new": "y"}, {"old": "a", "new": "q"}]) == ("qb", ["old text not found: 'z'"])
     assert _safe_path(r"C:\Users\kev\Desktop\hud.html", h) == r"C:\Users\kev\Desktop\hud.html"
     assert _safe_path(r"C:\Users\kev\..\x.html", h) is None
     assert _safe_path(r"C:\Windows\x.html", h) is None
