@@ -646,8 +646,25 @@ CHAT_SYSTEM = (
     "(for example \"open Spotify and play liked songs\") and say briefly that you're on it; otherwise \"action\" is null. "
     "Never put shell commands in action and never offer to delete files. "
     "If the message reports that something failed, explain in plain words why it most likely failed and what to try. "
-    "Reply only with JSON: {\"reply\": \"...\", \"action\": null}"
+    "Use the conversation so far and the saved facts about the user; never pretend you don't remember them. "
+    "If the user tells you something worth keeping long-term (their name, people, preferences, plans, how they like "
+    "things done), put one short fact in \"remember\", else null. "
+    "Reply only with JSON: {\"reply\": \"...\", \"action\": null, \"remember\": null}"
 )
+GLASSES_MEMORY = Path("/home/jarvis/work/glasses/memory.json")
+
+
+def _memory() -> list:
+    try:
+        return list(json.loads(GLASSES_MEMORY.read_text()))
+    except (OSError, ValueError):
+        return []
+
+
+def _remember(fact: str) -> None:
+    facts = [f for f in _memory() if f.lower() != fact.lower()] + [fact]
+    GLASSES_MEMORY.parent.mkdir(parents=True, exist_ok=True)
+    GLASSES_MEMORY.write_text(json.dumps(facts[-60:], indent=1))  # newest 60 facts
 
 
 def chat_reply(messages: list) -> dict:
@@ -662,8 +679,9 @@ def chat_reply(messages: list) -> dict:
             d = json.loads(text[text.find("{"):text.rfind("}") + 1])
             reply = str(d.get("reply", "")).strip()
             if reply:
-                action = d.get("action")
-                return {"reply": reply[:600], "action": str(action)[:150] if action else None, "model": name}
+                action, keep = d.get("action"), d.get("remember")
+                return {"reply": reply[:600], "action": str(action)[:150] if action else None,
+                        "remember": str(keep)[:200] if keep else None, "model": name}
         except Exception as e:  # rotate to the next free provider
             errors.append(f"{name}: {str(e)[:80]}")
     return {"reply": "I'm afraid my free models are all unavailable right now, probably their daily limits. "
@@ -675,21 +693,27 @@ async def _chat(scope, receive, send, src):
     body = bytearray()
     async for chunk in Request(scope, receive).stream():
         body += chunk
-        if len(body) > 8000:
+        if len(body) > 24000:
             await JSONResponse({"error": "too long"}, status_code=413)(scope, receive, send)
             return
     try:
         a = json.loads(body)
         msg = str(a["message"]).strip()[:1000]
-        hist = [{"role": "assistant" if h.get("role") == "assistant" else "user", "content": str(h.get("content", ""))[:500]}
-                for h in list(a.get("history") or [])[-8:] if isinstance(h, dict)]
+        hist = [{"role": "assistant" if h.get("role") == "assistant" else "user", "content": str(h.get("content", ""))[:600]}
+                for h in list(a.get("history") or [])[-24:] if isinstance(h, dict)]
         if not msg:
             raise ValueError
+        if a.get("forget"):  # "Jarvis, forget everything"
+            GLASSES_MEMORY.unlink(missing_ok=True)
     except (ValueError, KeyError, TypeError):
         await JSONResponse({"error": "need {message, history?}"}, status_code=400)(scope, receive, send)
         return
-    messages = [{"role": "system", "content": CHAT_SYSTEM}, *hist, {"role": "user", "content": msg}]
+    facts = _memory()
+    system = CHAT_SYSTEM + ("\nSaved facts about the user:\n- " + "\n- ".join(facts) if facts else "")
+    messages = [{"role": "system", "content": system}, *hist, {"role": "user", "content": msg}]
     r = await asyncio.to_thread(chat_reply, messages)
+    if r.get("remember"):
+        _remember(r["remember"])
     log.info("CHAT %s via %s, action=%s", src, r.get("model", "none"), bool(r.get("action")))
     await JSONResponse(r)(scope, receive, send)
 
