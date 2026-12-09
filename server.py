@@ -590,8 +590,8 @@ async def _gesture(scope, receive, send, src):
             call = ("/clickhere", {})
         elif g in ("scroll_up", "scroll_down"):  # fixed script: 3 wheel notches at the cursor
             call = ("/run", {"command": WHEEL_PS.format(360 if g == "scroll_up" else -360), "timeout": 15})
-        elif g in ("click_text", "open", "type"):  # voice commands; text is length-capped and never run as code
-            text = str(a["text"]).strip()[:100 if g == "type" else 60]
+        elif g in ("click_text", "open", "type", "do"):  # voice commands; text is length-capped and never run as code
+            text = str(a["text"]).strip()[:{"type": 100, "do": 150}.get(g, 60)]
             if not text:
                 raise ValueError
             call = (g, text)
@@ -600,7 +600,7 @@ async def _gesture(scope, receive, send, src):
         else:
             call = ("/key", {"keys": GESTURE_KEYS[g]})
     except (ValueError, KeyError, TypeError):
-        await JSONResponse({"error": "gesture must be move, click, doubleclick, scroll_up, scroll_down, click_text, open, type, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
+        await JSONResponse({"error": "gesture must be move, click, doubleclick, scroll_up, scroll_down, click_text, open, type, do, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
         return
 
     def run():
@@ -614,6 +614,13 @@ async def _gesture(scope, receive, send, src):
                 return _pc("/run", {"command": f"Start-Process '{site}'", "timeout": 15}, timeout=30)
             out = free_task.VOICE["focus_app"](arg)
             return {"error": out} if out.lower().startswith(("failed", "error", "could not", "not ")) else {"ok": True}
+        if kind == "do":
+            # Unknown voice command -> free-model PC job; it saves what worked as a recipe and replays it next time.
+            # Worded as a request so it is never taken as a raw PowerShell command, and it can't unlock destructive mode.
+            goal = "The user asked by voice from their glasses: " + re.sub(r"(?i)allow\s+destructive", "", arg)
+            out = str(free_task.VOICE["free_task"](goal))
+            failed = out.lower().startswith(("failed", "error", "blocked", "refused"))
+            return {"error": out[:200]} if failed else {"ok": True, "result": out[:200]}
         if kind == "click_text":  # UI Automation first (fast), then on-screen text reading
             out = free_task.VOICE["click_text"](arg)
             if out.startswith("failed"):
@@ -624,7 +631,7 @@ async def _gesture(scope, receive, send, src):
     r = await asyncio.to_thread(run)
     log.info("GESTURE %s %s%s -> %s %s", src, g, f" {call[1]['dx']},{call[1]['dy']}" if g == "move" else "",
              "ok" if "error" not in r else "fail", r.get("error", ""))
-    await JSONResponse({"ok": "error" not in r, "key": g, "error": r.get("error")})(scope, receive, send)
+    await JSONResponse({"ok": "error" not in r, "key": g, "error": r.get("error"), "result": r.get("result")})(scope, receive, send)
 
 
 if __name__ == "__main__":
