@@ -564,6 +564,8 @@ async def _look(scope, receive, send, src):
 
 # The glasses key may press only these keys, only on the Lenovo.
 GESTURE_KEYS = {"forward": "alt+right", "back": "alt+left"}  # browser page forward / back
+WHEEL_PS = ("Add-Type -Namespace J -Name M -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(int f,int x,int y,int d,int e);'; "
+            "[J.M]::mouse_event(0x0800,0,0,{},0)")
 DOUBLE_CLICK_PS = ("Add-Type -Namespace J -Name M -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(int f,int x,int y,int d,int e);'; "
                    "[J.M]::mouse_event(2,0,0,0,0); [J.M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 60; "
                    "[J.M]::mouse_event(2,0,0,0,0); [J.M]::mouse_event(4,0,0,0,0)")
@@ -585,12 +587,14 @@ async def _gesture(scope, receive, send, src):
             call = ("/move", {"dx": max(-400, min(400, int(a["dx"]))), "dy": max(-400, min(400, int(a["dy"])))})
         elif g == "click":
             call = ("/clickhere", {})
+        elif g in ("scroll_up", "scroll_down"):  # fixed script: 3 wheel notches at the cursor
+            call = ("/run", {"command": WHEEL_PS.format(360 if g == "scroll_up" else -360), "timeout": 15})
         elif g == "doubleclick":  # fixed script, no input from the request; one call keeps both clicks inside the double-click time
             call = ("/run", {"command": DOUBLE_CLICK_PS, "timeout": 15})
         else:
             call = ("/key", {"keys": GESTURE_KEYS[g]})
     except (ValueError, KeyError, TypeError):
-        await JSONResponse({"error": "gesture must be move, click, doubleclick, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
+        await JSONResponse({"error": "gesture must be move, click, doubleclick, scroll_up, scroll_down, " + ", ".join(sorted(GESTURE_KEYS))}, status_code=400)(scope, receive, send)
         return
 
     def run():
