@@ -12,18 +12,20 @@ Actions, in this order, any mix: "digest": true (summary, no AI) | "steps": "<ru
   important -> phone push, unsure -> REVIEW queue for the daily Claude planner, noise -> log only.
 watch("<plain English>") turns a request into a judged rule with a free model (one call per rule).
 Before the free judge, a local memory of labelled events (nomic-embed-text vectors from the VM's Ollama, kernel
-probe per rule, calibrated on your Useful / Not useful taps) decides alone when it is sure (entropy < 0.47 bits, i.e. p > 0.9 or
-p < 0.1): 0 tokens, nothing leaves the VM. Taps arrive on the ntfy topic <JARVIS_CMD_TOPIC>-fb."""
-import difflib, hashlib, html, json, math, os, re, threading, time, urllib.request
+probe per rule) decides alone when it is sure (entropy < 0.47 bits, i.e. p > 0.9 or p < 0.1): 0 tokens, nothing leaves
+the VM. No human labels: AUDIT of the sure decisions are re-judged (spot checks), which grade and correct the memory; if
+the checks show it is clearly worse than it claims (Wilson upper bound < 0.9), it stops deciding alone until it recovers.
+Failed jobs are sorted by cause (CAUSES) so the scorecard and the brief say what is going wrong."""
+import difflib, hashlib, html, json, math, os, random, re, threading, time, urllib.request
 from pathlib import Path
 import free_task as ft
 SCHED = Path("/home/jarvis/work/data/schedule.json")
 STATE = Path("/home/jarvis/work/data/autonomy_state.json")  # kept across restarts so nothing re-fires
 ALERTS = Path("/var/lib/jarvis-alerts/state.json")
 OUTBOX = Path("/home/jarvis/work/data/push.txt")  # first line = title, rest = message; pushed then deleted
-FEEDBACK = Path("/home/jarvis/work/data/feedback_log.jsonl")  # one line per tap: time, predicted p, answer y
+FEEDBACK = Path("/home/jarvis/work/data/feedback_log.jsonl")  # one line per check: time, memory p, judged y (older lines: taps)
+AUDIT = 0.1  # share of the memory's sure decisions that the judge re-checks
 SCORE = Path("/home/jarvis/work/data/scorecard.txt")  # rewritten hourly; the planner reads it
-PENDING = Path("/home/jarvis/work/data/feedback_pending.json")  # pushed event id -> vector, p, first line
 MEMORY = Path("/home/jarvis/work/data/embed_memory.json")  # labelled examples: vector, label, weight, source
 EMBED_MODEL = os.environ.get("JARVIS_EMBED_MODEL", "nomic-embed-text")
 SURE = 0.47  # bits: below this the memory decides alone (= p above 0.9 or below 0.1)
@@ -44,16 +46,12 @@ def load(p, default):
         return default
 
 
-FB = f"{CMD}-fb" if CMD else ""  # as private as the command topic; carries only "fb_<id>_<0|1>", never commands
 
 
-def push(title, msg, fid=""):
+def push(title, msg):
     if not TOPIC:
         return
     h = {"Title": title[:80]}
-    if fid and FB:
-        h["Actions"] = "; ".join(f"http, {lbl}, https://ntfy.sh/{FB}, method=POST, body=fb_{fid}_{y}, clear=true"
-                                 for lbl, y in (("Useful", 1), ("Not useful", 0)))
     try:
         urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=msg[:3000].encode(),
                                method="POST", headers=h), timeout=10).read()
@@ -128,6 +126,51 @@ def rule_ex(rule):
 
 def entropy(p):
     return -sum(q * math.log2(q) for q in (p, 1 - p) if q > 0)
+
+
+def check(p, y):
+    with FEEDBACK.open("a") as fh:
+        fh.write(json.dumps({"t": time.time(), "p": round(p, 3), "y": int(y), "src": "audit"}) + "\n")
+
+
+def trusted(days=30, rows=None):
+    """False when spot checks prove the memory clearly worse than the 90% it claims (Wilson upper bound < 0.9)."""
+    if rows is None:
+        rows = [json.loads(x) for x in FEEDBACK.read_text().splitlines() if x.strip()] if FEEDBACK.exists() else []
+    fb = [x for x in rows if x["t"] >= time.time() - days * 86400]
+    n, k = len(fb), sum((x["p"] > 0.5) == bool(x["y"]) for x in fb)
+    return n < 10 or 1 - ft.wilson_low(n - k, n) >= 0.9
+
+
+CAUSES = (("stopped by you", r"kill switch|cancel_task"),
+          ("free models down", r"plan stage failed|models unavailable|all free models failed|build failed"),
+          ("PC tools missing", r"pyautogui|module .*(missing|unavailable)|non.interactive"),
+          ("ran out of steps", r"step limit|insufficient steps|remaining steps"), ("going in circles", r"going in circles"),
+          ("timed out", r"timed out"), ("guard refused a step", r"refused"),
+          ("couldn't find or focus it", r"locate|could not find|not found|couldn't find|focus|bring .* to front"),
+          ("couldn't confirm it worked", r"verify|still shows|manual|cannot reliably|could not close"),
+          ("PC offline", r"tunnel|offline|unreachable"))
+
+
+def causes(log_lines, t0, t1):
+    """{cause: count} of failed jobs between t0 and t1, first matching rule wins."""
+    a, b = (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (t0, t1))
+    out = {}
+    for l in log_lines:
+        m = re.search(r" END (?:\w+ )?failure: (.*)", l) if a <= l[:19] < b else None
+        if m:
+            c = next((name for name, rx in CAUSES if re.search(rx, m.group(1), re.I)), "other")
+            out[c] = out.get(c, 0) + 1
+    return out
+
+
+def weak_spots(log_lines, now, days=7):
+    """One line: failure causes this period, worst first, flagging ones that grew vs the period before."""
+    cur, prev = causes(log_lines, now - days * 86400, now), causes(log_lines, now - 2 * days * 86400, now - days * 86400)
+    if not cur:
+        return "Failure causes: none"
+    return "Failure causes: " + ", ".join(f"{c} {n}" + (" (rising)" if n >= 3 and n > prev.get(c, 0) else "")
+                                          for c, n in sorted(cur.items(), key=lambda x: -x[1]))
 
 
 def learn(v, y, weight=1.0, src="tap", x="", rule=""):
@@ -223,8 +266,8 @@ def digest():
         n = 0
     out.append(f"Waiting for Claude's review: {n}")
     ex = load(MEMORY, {}).get("ex", [])
-    out.append(f"Memory: {len(ex)} labelled events, {sum(e['src'] == 'tap' for e in ex)} from your taps "
-               f"({sum(e['y'] for e in ex)} useful / {sum(1 - e['y'] for e in ex)} noise, model labels at half weight)")
+    out.append(f"Memory: {len(ex)} labelled events ({sum(e['y'] for e in ex)} useful / {sum(1 - e['y'] for e in ex)} noise)"
+               + ("" if trusted() else "; spot checks found it unreliable, so the judge decides for now"))
     out.append("Pages changed (24h): " + (", ".join(ch) if ch else "none"))
     since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(day_ago))
     try:
@@ -233,6 +276,10 @@ def digest():
     except Exception:
         fails = []
     out.append(f"Failed jobs (24h): {len(fails)}" + "".join(f"\n- {f[:110]}" for f in fails[-3:]))
+    try:
+        out.append(weak_spots(ft.LOG.read_text(errors="replace").splitlines()[-4000:], time.time()) + " (7 days)")
+    except Exception:
+        pass
     try:
         with urllib.request.urlopen(f"https://wttr.in/{urllib.request.quote(WEATHER)}?format=3", timeout=10) as r:
             out.append("Weather: " + r.read().decode().strip()[:120])
@@ -276,7 +323,7 @@ def score(log_lines, taps, t0, t1):
         tok += sum(int(n) for n in re.findall(r"'\w+': (\d+)", l.rsplit("tokens", 1)[-1]))
     fb = [x for x in taps if t0 <= x["t"] < t1]
     return {"jobs": ok + bad, "ok": ok, "reuse": reuse, "tok": tok, "taps": len(fb),
-            "useful": sum(x["y"] for x in fb), "brier": sum((x["p"] - x["y"]) ** 2 for x in fb) / len(fb) if fb else None}
+            "agree": sum((x["p"] > 0.5) == bool(x["y"]) for x in fb), "brier": sum((x["p"] - x["y"]) ** 2 for x in fb) / len(fb) if fb else None}
 
 
 def scorecard(days=7, now=None, log_lines=None, taps=None):
@@ -297,10 +344,11 @@ def scorecard(days=7, now=None, log_lines=None, taps=None):
            "Cost per success: " + (f"{w['tok'] / w['ok']:,.0f} free tokens" if w["ok"] else "no data")
            + (f" ({prev['tok'] / prev['ok']:,.0f})" if prev["ok"] else ""),
            f"Reuse rate: {pct(w['reuse'], w['jobs'])}{was(prev['reuse'], prev['jobs'])}",
-           f"Alert precision: {pct(w['useful'], w['taps'])}{was(prev['useful'], prev['taps'])}",
+           f"Memory spot checks agree: {pct(w['agree'], w['taps'])}{was(prev['agree'], prev['taps'])}",
            "Calibration (Brier, 0 perfect, 0.25 coin flip): "
-           + (f"{w['brier']:.3f} over {w['taps']} taps" if w["brier"] is not None else "no taps yet")
-           + (f" ({prev['brier']:.3f})" if prev["brier"] is not None else "")]
+           + (f"{w['brier']:.3f} over {w['taps']} checks" if w["brier"] is not None else "no checks yet")
+           + (f" ({prev['brier']:.3f})" if prev["brier"] is not None else ""),
+           weak_spots(log_lines, now, days)]
     try:
         import tasks
         out += tasks.score_lines(now, days)
@@ -337,7 +385,7 @@ def readiness(t0, taps, rows=None):
     return ["", "Local readiness (unplug a model when share >= 98% and agreement bound >= 98%)",
             f"Jobs done with no model: {share('job')}",
             f"Alert decisions by local memory alone: {share('judge')}",
-            f"Memory agrees with your taps: {pct(agree, len(fb))}, 95% lower bound "
+            f"Memory agrees with spot checks: {pct(agree, len(fb))}, 95% lower bound "
             f"{100 * ft.wilson_low(agree, len(fb)):.0f}%",
             shadow(rows, "route", "Router (shadow) right when it claimed a command"),
             shadow(rows, "mode", "Build/action pick (shadow) right when it said action"),
@@ -365,8 +413,15 @@ def act(r, why):
             rule = r.get("name", "")
             v = embed(why if msg == "(no actions)" else f"{why}\n{msg}")
             p = mem_p(v, rule_ex(rule))
-            if entropy(p) < SURE:
+            if entropy(p) < SURE and trusted():
                 verdict, say, by = ("important" if p > 0.5 else "noise"), why.splitlines()[0][:200], f"memory p={p:.2f}"
+                if random.random() < AUDIT:  # spot check: the judge grades the memory, nobody has to tap anything
+                    jv, _ = judge(r, f"{why}\n{msg}")
+                    if jv != "unsure":
+                        check(p, jv == "important")
+                        if (jv == "important") != (p > 0.5):
+                            learn(v, jv == "important", 0.5, "judge", head, rule)
+                            ft._log(f"[auto] spot check: memory was wrong on {head[:80]!r}, corrected")
             else:
                 verdict, say = judge(r, f"{why}\n{msg}")
                 by = f"free judge (memory p={p:.2f} unsure{'' if v else ', no embedding'})"
@@ -375,11 +430,7 @@ def act(r, why):
             ft._log(f"[auto] {why.splitlines()[0]} -> {verdict} by {by}: {say!r}")
             ft.college("judge", "local" if by.startswith("memory") else "model", why[:400], verdict, p=round(p, 3))
             if verdict == "important":
-                fid = hashlib.sha1(f"{time.time()}{why}".encode()).hexdigest()[:8]
-                pend = load(PENDING, {})
-                pend[fid] = {"v": v, "p": round(p, 3), "x": head, "r": rule}
-                PENDING.write_text(json.dumps(dict(list(pend.items())[-200:])))
-                push(title, f"{say}\n{why}"[:3000], fid)
+                push(title, f"{say}\n{why}"[:3000])
             elif verdict == "unsure":
                 with REVIEW.open("a") as f:
                     f.write(json.dumps({"t": time.strftime("%F %H:%M"), "rule": r.get("name"), "care": r.get("care"),
@@ -469,7 +520,7 @@ def tick(st):
 
 
 def loop():
-    since = fb_since = str(int(time.time()))
+    since = str(int(time.time()))
     st = load(STATE, {})
     while True:
         try:
@@ -483,25 +534,6 @@ def loop():
                             act({"goal": t[len(PIN) + 1:].strip()}, "phone")
                         elif t:
                             ft._log("[auto:phone] ignored message without the right PIN")
-        except Exception:
-            pass
-        try:
-            if FB:
-                with urllib.request.urlopen(f"https://ntfy.sh/{FB}/json?poll=1&since={fb_since}", timeout=15) as r:
-                    for raw in r.read().decode().splitlines():
-                        m = json.loads(raw)
-                        fb_since = m.get("id", fb_since)
-                        hit = re.fullmatch(r"fb_([0-9a-f]{8})_([01])", str(m.get("message", "")).strip())
-                        pend = load(PENDING, {})
-                        if hit and hit.group(1) in pend:
-                            e, y = pend.pop(hit.group(1)), int(hit.group(2))
-                            if isinstance(e, dict):  # old word-feature entries carry no vector: logged, not learned
-                                learn(e.get("v"), y == 1, 1.0, "tap", e.get("x", ""), e.get("r", ""))
-                            if isinstance(e, dict):
-                                with FEEDBACK.open("a") as fh:
-                                    fh.write(json.dumps({"t": time.time(), "p": e["p"], "y": y}) + "\n")
-                            PENDING.write_text(json.dumps(pend))
-                            ft._log(f"[auto] feedback {hit.group(1)}: {'useful' if hit.group(2) == '1' else 'not useful'}")
         except Exception:
             pass
         try:
@@ -600,12 +632,20 @@ if __name__ == "__main__":  # self-check: venv/bin/python autonomy.py (fakes the
     c = scorecard(now=now, log_lines=L, taps=T)
     assert "Success rate: 3/4 = 75% (week before: 50%)" in c, c
     assert "Cost per success: 1,667 free tokens (100)" in c, c  # (1200+800+0+3000)/3
-    assert "Reuse rate: 1/4 = 25%" in c and "Alert precision: 1/2 = 50%" in c, c
-    assert "0.325 over 2 taps" in c, c  # ((0.9-1)^2 + (0.8-0)^2) / 2
+    assert "Reuse rate: 1/4 = 25%" in c and "Memory spot checks agree: 1/2 = 50%" in c, c
+    assert "0.325 over 2 checks" in c, c  # ((0.9-1)^2 + (0.8-0)^2) / 2
+    assert "Failure causes: other 1" in c, c
+    L2 = [f"2026-12-1{d} 10:00:00 [x] END action failure: {w} (1s, tokens {{}})" for d, w in
+          ((0, "timed out after 4 steps"), (1, "timed out after 2 steps"), (2, "timed out after 9 steps"),
+           (2, "stopped (cancel_task or kill switch) after 3 steps"), (3, "hit the 15-step limit"))]
+    assert weak_spots(L2, now) == "Failure causes: timed out 3 (rising), stopped by you 1, ran out of steps 1", weak_spots(L2, now)
+    good = [{"t": time.time(), "p": 0.95, "y": 1}] * 30
+    assert trusted(rows=good) and trusted(rows=good[:5] + [{"t": time.time(), "p": 0.95, "y": 0}] * 4)
+    assert not trusted(rows=good[:10] + [{"t": time.time(), "p": 0.95, "y": 0}] * 10), "half wrong: stop deciding alone"
     R = [{"t": 10, "cap": "job", "by": "local"}, {"t": 10, "cap": "job", "by": "model"}, {"t": 10, "cap": "action", "by": "model"},
          {"t": 10, "cap": "action", "by": "model"}, {"t": 10, "cap": "judge", "by": "local"}, {"t": 1, "cap": "job", "by": "model"}]
     r = "\n".join(readiness(5, [{"t": 9, "p": 0.9, "y": 1}, {"t": 9, "p": 0.8, "y": 0}], R))
-    assert "no model: 1/2 = 50%" in r and "memory alone: 1/1 = 100%" in r and "taps: 1/2 = 50%" in r, r
+    assert "no model: 1/2 = 50%" in r and "memory alone: 1/1 = 100%" in r and "spot checks: 1/2 = 50%" in r, r
     assert "lower bound 9%" in r and "Model calls by stage: action 2" in r, r
     R2 = [{"t": 10, "cap": "route", "by": "shadow", "agree": True}] * 9 + [{"t": 10, "cap": "route", "by": "shadow", "agree": None}]
     r = "\n".join(readiness(5, [], R2))

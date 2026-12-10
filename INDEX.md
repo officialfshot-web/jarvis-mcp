@@ -14,32 +14,36 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (613 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
-- load L40-44
-- push L50-61
-- embed L64-76: Unit-length nomic-embed-text vector from the VM's Ollama, or None when
-- _sig L79-80
-- mem_p L83-122: P(important | v) from one rule's labelled examples ex = [{v, y, w}] (R
-- rule_ex L125-126
-- entropy L129-130
-- learn L133-141
-- local L144-151: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
-- page_text L154-159
-- condition L162-171: True/False for app_opened/screen_has/lab, None when it could not be ch
-- fires L174-208: Why rule r fires now, else None. Watch triggers fire on the change (fa
-- digest L211-241
-- ask L244-248: One small JSON reply from the free models (same provider rotation and 
-- judge L257-263
-- score L266-279: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
-- scorecard L282-309: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
-- shadow L312-317
-- readiness L320-344: How close each job is to running without free models: local share, plu
-- act L347-390
-- check_rule L404-421: Validated copy of a model-written rule, or raise ValueError.
-- watch L424-455
-- tick L458-468
-- loop L471-526
-- start L529-530
+## autonomy.py (653 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+- load L42-46
+- push L51-59
+- embed L62-74: Unit-length nomic-embed-text vector from the VM's Ollama, or None when
+- _sig L77-78
+- mem_p L81-120: P(important | v) from one rule's labelled examples ex = [{v, y, w}] (R
+- rule_ex L123-124
+- entropy L127-128
+- check L131-133
+- trusted L136-142: False when spot checks prove the memory clearly worse than the 90% it 
+- causes L155-164: {cause: count} of failed jobs between t0 and t1, first matching rule w
+- weak_spots L167-173: One line: failure causes this period, worst first, flagging ones that 
+- learn L176-184
+- local L187-194: PC local time (the VM runs on UTC); the PC's UTC offset is refreshed e
+- page_text L197-202
+- condition L205-214: True/False for app_opened/screen_has/lab, None when it could not be ch
+- fires L217-251: Why rule r fires now, else None. Watch triggers fire on the change (fa
+- digest L254-288
+- ask L291-295: One small JSON reply from the free models (same provider rotation and 
+- judge L304-310
+- score L313-326: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
+- scorecard L329-357: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
+- shadow L360-365
+- readiness L368-392: How close each job is to running without free models: local share, plu
+- act L395-441
+- check_rule L455-472: Validated copy of a model-written rule, or raise ValueError.
+- watch L475-506
+- tick L509-519
+- loop L522-558
+- start L561-562
 
 ## free_task.py (1645 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
