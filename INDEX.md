@@ -280,7 +280,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (986 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (988 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -309,27 +309,43 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - unpublish_app L394-397: Take a published app offline (the app keeps running on the VM).
 - stop_everything L401-411: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
 - _stop_mission L414-422
-- _load_plugins L449-465: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L484-489
-- guarded L492-544: Reject requests from outside Anthropic's ranges, or without the right 
-- _glasses_seen L552-561
-- _ago L564-568
-- _glasses_repo L574-617: The glasses app's GitHub state: newest commit on main and the other br
-- glasses_status L621-663: Meta glasses: is the app talking to Jarvis, what it last did, vision m
-- _warm_vision L669-675: Frames are arriving: make sure the glasses vision model is loaded befo
-- _save_frame L678-695: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L698-717: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L730-790: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _job_start L797-838: POST /job: same body as /gesture, but answers at once with an id; GET 
-- _memory L863-867
-- _remember L875-887
-- chat_reply L897-928: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L931-946: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L949-982: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _load_plugins L451-467: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L486-491
+- guarded L494-546: Reject requests from outside Anthropic's ranges, or without the right 
+- _glasses_seen L554-563
+- _ago L566-570
+- _glasses_repo L576-619: The glasses app's GitHub state: newest commit on main and the other br
+- glasses_status L623-665: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _warm_vision L671-677: Frames are arriving: make sure the glasses vision model is loaded befo
+- _save_frame L680-697: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L700-719: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L732-792: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _job_start L799-840: POST /job: same body as /gesture, but answers at once with an id; GET 
+- _memory L865-869
+- _remember L877-889
+- chat_reply L899-930: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L933-948: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L951-984: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
 - status L72-79
+
+## tasks.py (209 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+- connect L27-32
+- _event L35-37
+- _row L40-42
+- _when L45-53: Deadline as epoch seconds from '' / epoch / ISO text (naive = America/
+- task_add L56-77: New task id; the same idem_key returns the existing task instead of a 
+- task_update L80-107: Apply changes; illegal state transitions raise ValueError. Returns the
+- task_list L110-113
+- card_new L116-129
+- card_answer L132-151: Approve/decline a pending card. Idempotent: an answered card is return
+- expire_due L154-156
+- cards_pending L159-161
+- events_after L164-165
+- _line L168-169
+- register L172-209: MCP tools; called from server.py like free_task.register.
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11
