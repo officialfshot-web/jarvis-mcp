@@ -10,8 +10,10 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from local_cfg import TZNAME
+
 DB = Path("/home/jarvis/work/data/jarvis.db")
-TZ = ZoneInfo("UTC")
+TZ = ZoneInfo(TZNAME)
 NEXT = {"new": {"working", "parked"}, "working": {"needs_you", "done", "parked", "failed"},
         "needs_you": {"working", "done", "parked", "failed"}, "parked": {"working"}, "done": set(), "failed": set()}
 NEVER_AUTO = {"payment", "purchase", "send_message", "send_email", "payment_or_message"}  # owner: never, whatever the math
@@ -52,7 +54,7 @@ def _row(con, table, rid):
 
 
 def _when(s):
-    """Deadline as epoch seconds from '' / epoch / ISO text (naive = UTC)."""
+    """Deadline as epoch seconds from '' / epoch / ISO text (naive = home time zone, local.json "tz")."""
     if s in (None, ""):
         return None
     try:

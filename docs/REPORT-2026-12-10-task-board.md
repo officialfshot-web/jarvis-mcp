@@ -1,5 +1,7 @@
 # Jarvis upgrade report: task board, autonomy and self-tuning (10 Dec 2026)
 
+Public copy: personal details (domain, location, network) are left out. Site settings live in the git-ignored `local.json`, including the new `tz` key (home time zone).
+
 Built in one Claude Code session. Every step was shipped with `deploy.sh` (test copy on :8799, smoke test, commit, push, restart) and checked live. No Claude usage at runtime.
 
 ## 1. What Jarvis can do now
@@ -9,8 +11,8 @@ Built in one Claude Code session. Every step was shipped with `deploy.sh` (test 
 | **Task board** | Tasks move new → working → needs_you → done / parked / failed; illegal moves are refused. Ordered by priority P. Stored in `~/work/data/jarvis.db` (SQLite, WAL), and every write also appends an event. |
 | **Own decisions** | `ask_approval` answers at once with no human. Everything is approved **except payments, purchases and sending messages or emails** (always declined). `undo_auto` blocks an action type for 14 days. |
 | **Proactive worker** | Every 15 min it works through the queue for up to 12 min: top-P `new` task → `free_task` on the Lenovo → done/failed + result. Failures retry after 1 h and 2 h, carrying the error. |
-| **Morning brief** | 07:40 UTC: one ntfy push with Needs you / Can wait (rules first, then Ollama or free models by Thompson sampling), what Jarvis declined, failed jobs and the weather. |
-| **HUD Board** | hud.example.com → **Board**: task columns by P and the recent decisions, live via `/feed` (Server-Sent Events, resumes from the last event id). |
+| **Morning brief** | 07:40 home time: one ntfy push with Needs you / Can wait (rules first, then Ollama or free models by Thompson sampling), what Jarvis declined, failed jobs and the weather. |
+| **HUD Board** | hud.&lt;domain&gt; → **Board**: task columns by P and the recent decisions, live via `/feed` (Server-Sent Events, resumes from the last event id). |
 | **Self-tuning** | Learns its success rate per task type, parks types it clearly fails, scores its own predictions (Brier). Recipes: Bayes trust with evidence pooled from similar recipes, shadow-graded guesses, leave-one-out templates, tuned waits. |
 | **Checks** | Nightly selftest: `PRAGMA integrity_check`, unit tests for the state machine, decisions, never-allowed list, Thompson picker, worker gates, retries, Wilson bound, Brier and recipe math; consistent backup copy at `data/backup/jarvis.db`. Weekly scorecard: task success, cost per done task, auto-approve errors (target 0), worker Brier. |
 

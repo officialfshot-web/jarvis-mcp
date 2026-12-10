@@ -1,7 +1,8 @@
 [Unit]
 Description=Jarvis morning brief at 07:40 home time
 [Timer]
-OnCalendar=*-*-* 07:40:00 UTC
+# Add your time zone after the time (the VM clock is usually UTC), e.g. 07:40:00 America/New_York
+OnCalendar=*-*-* 07:40:00
 Persistent=true
 [Install]
 WantedBy=timers.target

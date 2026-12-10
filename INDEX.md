@@ -163,7 +163,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - learning L497-522: Alert decisions made alone (local memory) vs by asking a free model, t
 - learning_route L525-526
 
-## local_cfg.py (22 lines) - Site-specific settings (domain, LAN hosts, owner name, home location) live in local.json next to thi
+## local_cfg.py (23 lines) - Site-specific settings (domain, LAN hosts, owner name, home location) live in local.json next to thi
 
 ## localbrain.py (222 lines) - Local math that replaces free-model calls once it has proved itself (see free_task.dispatch / _run).
 - grams L34-36
@@ -347,33 +347,33 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - rpc L19-35
 - status L72-79
 
-## tasks.py (475 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
-- connect L32-41
-- _event L44-46
-- _row L49-51
-- _when L54-62: Deadline as epoch seconds from '' / epoch / ISO text (naive = America/
-- task_add L65-86: New task id; the same idem_key returns the existing task instead of a 
-- task_update L89-116: Apply changes; illegal state transitions raise ValueError. Returns the
-- w L121-123: Time-decay weight of a sample taken at epoch ts.
-- interest L126-134: I: Beta mean (acted + 1) / (n + 2) over finished tasks of this type, a
-- task_list L137-149: Tasks with priority p = 0.5*U + 0.4*I - 0.1*C, best first.
-- decide L152-160: (approved, reason) with no human in the loop.
-- approve L163-177: Decide, record the decision as an answered card (+ event), return (car
-- undo L180-182: An auto-approved action was undone: block that action type for HALF_LI
-- tier_order L185-195: Thompson sampling: draw Beta(s+1, n-s+1) per tier from decayed outcome
-- tier_result L198-199
-- events_after L202-203
-- _line L206-207
-- register L210-244: MCP tools; called from server.py like free_task.register.
-- _classify L247-267: {idx: 'needs_you'} for items rules could not place. Model tier order b
-- brief L270-296: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
-- score_lines L299-311: Board lines for autonomy.scorecard.
-- _brier L314-319: Mean (predicted - actual)^2 of worker jobs: 0 = perfect, 0.25 = coin f
-- pick L327-335: Top-P 'new' task the worker may run, or None. Type 'manual' is the own
-- skill L338-347: Decayed (successes, tries) of worker jobs for this task type.
-- wilson_hi L350-353: 95% Wilson upper bound on a success rate: below 0.2 means 'clearly bad
-- work L359-400: One worker round: gate the top task, run it on the PC with free_task, 
-- selftest L403-457: Problems found (empty = OK): DB integrity, the decision math on a temp
+## tasks.py (477 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+- connect L34-43
+- _event L46-48
+- _row L51-53
+- _when L56-64: Deadline as epoch seconds from '' / epoch / ISO text (naive = home tim
+- task_add L67-88: New task id; the same idem_key returns the existing task instead of a 
+- task_update L91-118: Apply changes; illegal state transitions raise ValueError. Returns the
+- w L123-125: Time-decay weight of a sample taken at epoch ts.
+- interest L128-136: I: Beta mean (acted + 1) / (n + 2) over finished tasks of this type, a
+- task_list L139-151: Tasks with priority p = 0.5*U + 0.4*I - 0.1*C, best first.
+- decide L154-162: (approved, reason) with no human in the loop.
+- approve L165-179: Decide, record the decision as an answered card (+ event), return (car
+- undo L182-184: An auto-approved action was undone: block that action type for HALF_LI
+- tier_order L187-197: Thompson sampling: draw Beta(s+1, n-s+1) per tier from decayed outcome
+- tier_result L200-201
+- events_after L204-205
+- _line L208-209
+- register L212-246: MCP tools; called from server.py like free_task.register.
+- _classify L249-269: {idx: 'needs_you'} for items rules could not place. Model tier order b
+- brief L272-298: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
+- score_lines L301-313: Board lines for autonomy.scorecard.
+- _brier L316-321: Mean (predicted - actual)^2 of worker jobs: 0 = perfect, 0.25 = coin f
+- pick L329-337: Top-P 'new' task the worker may run, or None. Type 'manual' is the own
+- skill L340-349: Decayed (successes, tries) of worker jobs for this task type.
+- wilson_hi L352-355: 95% Wilson upper bound on a success rate: below 0.2 means 'clearly bad
+- work L361-402: One worker round: gate the top task, run it on the PC with free_task, 
+- selftest L405-459: Problems found (empty = OK): DB integrity, the decision math on a temp
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11
