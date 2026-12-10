@@ -276,7 +276,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (790 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (857 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -299,23 +299,26 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - pc_run_powershell L276-285: Run a PowerShell command on the user's Windows PC as the logged-in use
 - _mission L294-298
 - _feed_tail L301-310
-- lab_status L314-370: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L374-378: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L382-385: List apps published at *.<domain>.
-- unpublish_app L389-392: Take a published app offline (the app keeps running on the VM).
-- stop_everything L396-406: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L409-417
-- _load_plugins L444-460: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L479-484
-- guarded L487-526: Reject requests from outside Anthropic's ranges, or without the right 
-- _save_frame L532-548: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L551-570: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L583-642: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L667-671
-- _remember L679-691
-- chat_reply L701-732: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L735-750: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L753-786: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- lab_status L314-374: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L378-382: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L386-389: List apps published at *.<domain>.
+- unpublish_app L393-396: Take a published app offline (the app keeps running on the VM).
+- stop_everything L400-410: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L413-421
+- _load_plugins L448-464: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L483-488
+- guarded L491-532: Reject requests from outside Anthropic's ranges, or without the right 
+- _glasses_seen L540-547
+- _ago L550-554
+- glasses_status L558-596: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _save_frame L599-615: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L618-637: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L650-709: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _memory L734-738
+- _remember L746-758
+- chat_reply L768-799: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L802-817: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L820-853: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

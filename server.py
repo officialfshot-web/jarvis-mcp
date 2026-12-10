@@ -367,6 +367,10 @@ def lab_status() -> str:
     out.append(f"Errors today: {errs}" + (f" (last: {last})" if last else ""))
     out.append(free_task.stats_line())
     out.append("Kill switch: " + ("ON" if KILL.exists() else "off"))
+    try:
+        out.append(glasses_status())
+    except Exception as e:
+        out.append(f"Glasses: status unavailable ({e})")
     return "\n".join(out)
 
 
@@ -490,6 +494,8 @@ async def guarded(scope, receive, send):
         headers = dict(scope["headers"])
         cf_ip = headers.get(b"cf-connecting-ip", b"").decode()
         src = cf_ip or "local"
+        if GLASSES and scope["path"] in GLASSES_PATHS and secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            _glasses_seen(scope["path"].strip("/"))
         # Glasses post from a phone network, so this one path skips the Anthropic-IP check.
         if scope["path"] == "/frame" and scope["method"] == "POST" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
@@ -527,6 +533,67 @@ async def guarded(scope, receive, send):
 
 
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
+GLASSES_SEEN = FRAME.with_name("seen.json")  # last time the glasses app hit each endpoint (epoch seconds)
+GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat"}
+
+
+def _glasses_seen(kind: str) -> None:
+    try:
+        d = json.loads(GLASSES_SEEN.read_text()) if GLASSES_SEEN.exists() else {}
+        d[kind] = int(time.time())
+        GLASSES_SEEN.parent.mkdir(parents=True, exist_ok=True)
+        GLASSES_SEEN.write_text(json.dumps(d))
+    except Exception as e:  # status bookkeeping must never break the glasses request itself
+        log.warning("glasses seen: %s", e)
+
+
+def _ago(ts) -> str:
+    if not ts:
+        return "never"
+    s = max(0, int(time.time() - ts))
+    return f"{s}s ago" if s < 90 else f"{s // 60}m ago" if s < 5400 else f"{s // 3600}h ago" if s < 129600 else f"{s // 86400}d ago"
+
+
+@mcp.tool()
+def glasses_status() -> str:
+    """Meta glasses: is the app talking to Jarvis, what it last did, vision models, memory, voice jobs."""
+    import socket
+    try:
+        seen = json.loads(GLASSES_SEEN.read_text()) if GLASSES_SEEN.exists() else {}
+    except Exception:
+        seen = {}
+    if FRAME.exists():
+        seen.setdefault("frame", int(FRAME.stat().st_mtime))
+    last = max(seen.values(), default=0)
+    state = "CONNECTED" if last and time.time() - last < 300 else "not connected"
+    lines = [f"Glasses: {state}, last contact {_ago(last)} ("
+             + ", ".join(f"{k} {_ago(seen.get(k))}" for k in ("chat", "look", "frame", "gesture", "lab")) + ")"]
+    try:
+        with socket.create_connection(("127.0.0.1", 11435), timeout=1.5):
+            vic = "up"
+    except OSError:
+        vic = "DOWN"
+    lines.append(f"Glasses vision: plugin {'loaded' if PLUGIN_MODS.get('glasses_vision') else 'NOT loaded'}, "
+                 f"Victus models {vic}; key {'set' if GLASSES else 'MISSING'}")
+    lines.append(f"Glasses memory: {len(_memory())} saved facts, {len(_memory(GLASSES_PENDING))} waiting for approval in the HUD")
+    try:
+        log_f = Path("/home/jarvis/jarvis/logs/free_task.log")
+        rows = log_f.read_text(errors="ignore").splitlines()[-4000:] if log_f.exists() else []
+        jobs = {}
+        for l in rows:
+            m = re.search(r"\[(\d{8}-\d{6})\] (START goal='.*asked by voice from their glasses: (.*)'|END \w+ (success|failure))", l)
+            if m and m.group(2):
+                jobs[m.group(1)] = [m.group(3)[:50], None]
+            elif m and m.group(1) in jobs:
+                jobs[m.group(1)][1] = m.group(4)
+        recent = list(jobs.items())[-5:]
+        if recent:
+            ok = sum(v[1] == "success" for _, v in recent)
+            lines.append(f"Glasses voice jobs: last {len(recent)}: {ok} ok; latest '{recent[-1][1][0]}' "
+                         f"({recent[-1][1][1] or 'running'}, {recent[-1][0][:8]} {recent[-1][0][9:11]}:{recent[-1][0][11:13]})")
+    except Exception as e:
+        lines.append(f"Glasses voice jobs: unavailable ({e})")
+    return "\n".join(lines)
 
 
 async def _save_frame(scope, receive, send, src):
