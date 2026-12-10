@@ -289,7 +289,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - verdict L180-184: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
 - same_steps L187-190: Would replaying a have done what the AI did (b)? Strict: any doubt cou
 
-## selftest.py (26 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
+## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
 ## server.py (988 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64

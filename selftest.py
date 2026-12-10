@@ -17,6 +17,8 @@ for svc in ("jarvis-mcp", "jarvis-hud", "cloudflared", "ollama"):
 r = subprocess.run(["runuser", "-u", "jarvis", "--", "/opt/jarvis-mcp/venv/bin/python", "/opt/jarvis-mcp/tasks.py", "selftest"],
                    capture_output=True, text=True, timeout=120)
 if r.returncode or r.stdout.strip() != "tasks selftest OK": bad.append("tasks: " + (r.stdout + r.stderr).strip()[-200:])
+r = subprocess.run(["/opt/jarvis-mcp/venv/bin/python", "/opt/jarvis-mcp/recipematch.py"], capture_output=True, text=True, timeout=60)
+if r.returncode: bad.append("recipe math: " + (r.stdout + r.stderr).strip()[-200:])
 if subprocess.run(["bash", "-c", "timeout 5 bash -c '</dev/tcp/127.0.0.1/8766'"]).returncode: bad.append("PC tunnel (8766) closed")
 # the Victus is a laptop and often off: its tunnel is noted in the log line, not reported as a problem
 victus = "closed" if subprocess.run(["bash", "-c", "timeout 5 bash -c '</dev/tcp/127.0.0.1/8767'"]).returncode else "up"
