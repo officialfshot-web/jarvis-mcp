@@ -10,11 +10,19 @@
 ![Cost](https://img.shields.io/badge/running%20cost-%240%20tokens-2ea44f)
 ![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)
 
-[Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Setup](#setup) · [Deep dive →](docs/ARCHITECTURE.md) · [Task board & autonomy report](docs/REPORT-2026-12-10-task-board.md)
+[Welcome](#welcome-to-the-current-build) · [Works on its own](#it-works-on-its-own) · [Gets smarter](#how-it-gets-smarter) · [How smart?](#how-smart-is-it-honestly) · [Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Setup](#setup) · [Deep dive →](docs/ARCHITECTURE.md) · [Task board & autonomy report](docs/REPORT-2026-12-10-task-board.md)
 
 </div>
 
 ---
+
+## Welcome to the current build
+
+Jarvis is a home-lab assistant you talk to through Claude (or a phone, or smart glasses). It runs on one small Linux VM and controls a Windows PC, and it costs **zero paid AI tokens** to run. This build (Dec 2026) adds three big things:
+
+- **📋 A task board it works through by itself.** Hand it a job and walk away; it picks the most urgent one, does it, retries what failed and reports back.
+- **🤝 Its own judgment, with hard limits.** It approves its own actions, except that it never spends money or sends messages.
+- **🧮 Statistics instead of guesswork.** It learns which jobs it's good at, which saved recipes to trust, and how long to wait, using Bayes, Thompson sampling and confidence bounds (see [How it gets smarter](#how-it-gets-smarter)).
 
 ## What it does
 
@@ -26,6 +34,9 @@
 | 🧠 **Learns what you care about** | A local embedding memory (Ollama, free) learns from 👍/👎 taps on your phone. The more you tap, the fewer model calls it makes. |
 | 🎵 **Instant music** | "Play me one of my favorite songs" answers in ~0.5 s with the song name (from your YouTube Music Recap); the music follows. |
 | 🎓 **Unplugs its own AI** | Local math runs next to the free models in shadow mode and takes over once it proves itself (95% confidence bound). |
+| 📋 **Task board** | Jobs queue up with a priority score; a worker does them every 15 minutes and retries failures with what went wrong. |
+| 🤝 **Decides for itself** | Approves its own actions instantly, except payments, purchases, messages and emails, which it always declines. |
+| 🧮 **Trusts recipes by the numbers** | Each saved job has a Bayes trust score that borrows evidence from similar ones; untrusted guesses are graded in shadow first. |
 | 📊 **Grades itself** | An hourly scorecard covering success, cost, reuse, precision and calibration. |
 | ☀️ **Morning brief** | Optional Claude planner at 07:00 that combines lab state, mail and calendar into one email. Uses under 1% of the plan per run. |
 
@@ -165,6 +176,78 @@ Both stay in shadow until live data clears 95%.
 
 ---
 
+## It works on its own
+
+The current build doesn't wait to be told. Work goes on a **task board**, a worker picks it up, and Jarvis makes its own approval decisions. The only things it never does by itself are **spending money** and **sending messages or emails**.
+
+```mermaid
+flowchart TB
+  IN[you · Claude · schedules] -->|task_add| BOARD[(task board<br/>new → working → done / failed / parked)]
+  BOARD -->|best priority P first| W[worker · every 15 min<br/>drains the queue]
+  W --> G{"money or messages?<br/>clearly bad at this type?"}
+  G -- yes --> PARK[parked, with the reason]
+  G -- no --> J[do the job on the PC]
+  J --> R{"saved recipe?<br/>Bayes verdict"}
+  R -- trusted --> RP[replay · 0 tokens · tuned waits]
+  R -- not yet --> AI[free models plan it]
+  AI -. grades the recipe's guess .-> R
+  RP --> OUT[done]
+  AI --> OUT
+  AI -->|fails| RETRY[retry in 1 h, then 2 h<br/>with the error attached]
+  OUT --> HUD[HUD Board · live feed]
+  BOARD --> BRIEF[morning brief push<br/>needs you / can wait]
+```
+
+| Piece | What happens |
+|---|---|
+| **Task board** | Every task has a state machine (illegal moves are refused) and an append-only event log in SQLite. The HUD streams it live (Server-Sent Events). |
+| **Its own approvals** | `ask_approval` answers instantly: approved, unless it's a payment, purchase, message or email (always declined), or an action type that had to be undone in the last 14 days. |
+| **The worker** | Takes the highest-priority task, runs it on the PC with free models or a saved recipe, records the result, and moves on. Tasks typed `manual` stay yours. |
+| **Morning brief** | One push a day: what needs you, what can wait, and what Jarvis declined. Rules sort what they can, and a local model sorts the rest. |
+| **Self-checks** | Nightly database integrity check, unit tests for every decision rule, and a consistent backup copy. Code changes only ship through `deploy.sh`, which tests a copy first and rolls back on failure. |
+
+---
+
+## How it gets smarter
+
+Nothing here retrains a model or rewrites code. Jarvis counts what worked, weighs recent results more, and lets well-known statistics decide. Every rule below has a unit test.
+
+| Piece | Equation | What it does |
+|---|---|---|
+| **Fading memory** | $w = 0.5^{\,\text{age}/14\text{ days}}$ | Every count fades: last month matters half as much as last fortnight. |
+| **Priority** | $P = 0.5\,U + 0.4\,I - 0.1\,C$, $\ U = e^{-h/24}$, $\ I = \frac{a+1}{n+2}$ | Urgent deadlines ($h$ hours left), task types you actually finish ($I$, Laplace's rule of succession), cheap before costly. |
+| **Which model?** | $\theta_t \sim \text{Beta}(s_t+1,\ n_t-s_t+1)$, pick $\max\ \theta_t - 0.3\,c_t$ | Thompson sampling between the local model and the free cloud ones (used to sort the morning brief): whoever has been winning gets used, and the other still gets the occasional chance. |
+| **"Am I bad at this?"** | Wilson 95% upper bound $< 0.2$ | Parks a task type only when it's *statistically* clear it fails; with zero successes that takes 16+ tries, so a bad streak is not enough. |
+| **Retries** | wait $2^{k-1}$ h, at most 3 attempts | Exponential backoff; each retry is told the last error and asked to try another way. |
+| **Is it learning?** | Brier score $\frac1N\sum(\hat y - y)^2$ | Before every job it predicts its own success; the weekly score shows whether those predictions get sharper (0 = perfect, 0.25 = coin flip). |
+| **Does this recipe work?** | $P(\text{works}) = \frac{1 + \lambda S + s}{2 + \lambda(S+F) + s + f}$ | A Bayes estimate that borrows evidence from similar recipes ($S, F$, weighted by word overlap, capped at 5). A recipe is retired below 0.25, not after one unlucky failure. |
+| **Is it the *right* recipe?** | replay if $P(\text{right}) > \frac{10}{11}$ | Running the wrong recipe is 10× worse than asking the AI, so near matches need 91% certainty. That's the break-even point $(1-p)\cdot 10 < 1$. |
+| **Learning safely** | shadow: compare the recipe's steps with what the AI actually did | Untrusted guesses never touch the PC. They're graded silently, and switch on after about 20 clean matches. |
+| **Templates** | leave-one-out over the whole recipe library | "If I swap the differing word in recipe A, do I get recipe B exactly?" Every pair of saved recipes is a free test. |
+| **Faster waits** | Thompson on $E[t] = v + (1-p)(w_0 - v + 1\text{ s})$ | Fixed waits shrink to what the step really needs. Too short costs one safe retry, never a failed job. |
+| **Spelling** | *favourite* → *favorite*, *colour* → *color*, … | Spelling variants and duplicate recipes no longer split the evidence. |
+
+> [!NOTE]
+> **Worked example.** "Play my favourite song" and "play my favorite song" used to be two different goals. Now they fold to one, the two duplicate recipes count as one candidate, and the replay takes about **1 second with 0 tokens** instead of about 40 seconds of AI planning.
+
+---
+
+## How smart is it, honestly?
+
+Measured on the live build (Dec 2026), not promised:
+
+| | |
+|---|---|
+| ⚡ **Saved jobs** | Replay in ~1 s with **0 AI tokens** (36 recipes saved so far); new jobs take ~5–40 s with free models. |
+| 🧾 **Claude usage at runtime** | **Zero.** Plain Python and SQLite first, then a local model, then free cloud models. |
+| 🧪 **Self-tests** | Database integrity + every decision rule unit-tested nightly; deploys roll back on failure. |
+| 🛑 **Hard limits** | Never pays, buys, or sends messages on its own. Only Claude Code sessions change its code. No model edits it. |
+| 🌱 **Still learning** | Recipe guesses for new wordings are **off** for now. The library check puts them at 25% likely right, far below the 91% bar, so they're graded in shadow until proven. The wait tuner currently has 1 wait it's allowed to shorten. |
+
+Full formulas, diagrams and the change log: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §2.1 and §4.13–4.17, and the [build report](docs/REPORT-2026-12-10-task-board.md).
+
+---
+
 ## Safety: it never clicks blind
 
 Every click and keypress on the PC passes a guard first:
@@ -202,6 +285,8 @@ flowchart LR
 | `recipes` · `last_result` · `cancel_task` | Manage saved jobs. |
 | `lab_status` · `stop_everything` | Lab health at a glance; emergency stop. |
 | `claude_usage` · `reverse_engineer` | Usage meter and helpers. |
+| `task_add` · `task_update` · `task_list` | The task board: add work, move it along, list it best-first. |
+| `ask_approval` · `undo_auto` | Jarvis's own yes/no (money and messages are always no); report an action that had to be undone. |
 
 </details>
 
@@ -214,6 +299,8 @@ flowchart LR
 | `jarvis-watchdog` | 5 min | Snapshot good code, restart or roll back if down |
 | `jarvis-selftest` | 04:00 | Checks models, services and the PC tunnel |
 | scorecard | hourly | Writes `data/scorecard.txt` |
+| `jarvis-worker` | 15 min | Works through the task board (up to 12 min per round) |
+| `jarvis-brief` | 07:40 | Morning brief push: needs you / can wait / declined |
 
 </details>
 
