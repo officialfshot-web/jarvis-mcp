@@ -645,10 +645,15 @@ async def _gesture(scope, receive, send, src):
 CHAT_SYSTEM = (
     "You are Jarvis, a calm, witty British butler-style AI assistant. The user talks to you through smart glasses "
     "and hears your reply spoken aloud, so answer in one or two short, natural sentences: no lists, no markdown, "
-    "no emojis. You can operate the user's Lenovo Windows PC (open apps and sites, click, type, search, play media). "
-    "If the user wants something done on the PC, set \"action\" to a short plain instruction for the PC "
-    "(for example \"open Spotify and play liked songs\") and say briefly that you're on it; otherwise \"action\" is null. "
-    "Never put shell commands in action and never offer to delete files. "
+    "no emojis. You are Jarvis and only Jarvis: never name the model, company or AI behind you. "
+    "You CAN operate the user's Lenovo Windows PC: open apps and sites, click, type, search, play media, and run "
+    "PowerShell. A PC agent turns your action into the actual steps and commands and runs them. "
+    "If the user wants anything done on the PC, PowerShell included, set \"action\" to the goal in plain words "
+    "(for example \"open Spotify and play liked songs\" or \"use PowerShell to show free disk space\") and say "
+    "briefly that you're on it; otherwise \"action\" is null. Never answer that you can't run commands. "
+    "Write the goal, not the code, and never offer to delete files. "
+    "When the message includes live lab status, answer questions about the server, VM, Proxmox nodes, PCs or "
+    "network from it; it is current. "
     "If the message reports that something failed, explain in plain words why it most likely failed and what to try. "
     "Use the conversation so far and the saved facts about the user; never pretend you don't remember them. "
     "If the user tells you something worth keeping long-term (their name, people, preferences, plans, how they like "
@@ -686,6 +691,13 @@ def _remember(fact: str) -> None:
     log.info("CHAT memory proposed, waiting for HUD approval: %r", fact[:80])
 
 
+PERSONA_LEAK = re.compile(r"\b(qwen|alibaba|llama|chatgpt|openai|anthropic|large language model|trained by|"
+                          r"I'?m (an? )?(AI|language) model)\b", re.I)
+# Questions about the lab get live status in the prompt (read-only text; the chat model still has no tools).
+LAB_WORDS = re.compile(r"server|\blab\b|proxmox|\bpve|\bvm\b|victus|lenovo|router|internet|status|online|offline|"
+                       r"\bup\b|\bdown\b|health|running|errors?|disk|memory|cpu|jarvis doing", re.I)
+
+
 def chat_reply(messages: list) -> dict:
     """Short spoken reply (+ optional PC action) from the free model rotation (Groq, Gemini, ...): no Claude usage."""
     errors, now = [], time.time()
@@ -705,6 +717,8 @@ def chat_reply(messages: list) -> dict:
             reply = str(d.get("reply", "")).strip()
             if not reply:
                 raise ValueError("empty reply")
+            if PERSONA_LEAK.search(reply):  # a model answering as itself ("I'm Qwen") instead of Jarvis: next one
+                raise ValueError("persona leak")
             free_task._health(name, True, time.time() - t0)
             action, keep = d.get("action"), d.get("remember")
             return {"reply": reply[:600], "action": str(action)[:150] if action else None,
@@ -759,6 +773,11 @@ async def _chat(scope, receive, send, src):
         return
     facts = _memory()
     system = CHAT_SYSTEM + ("\nSaved facts about the user:\n- " + "\n- ".join(facts) if facts else "")
+    if LAB_WORDS.search(msg):
+        try:
+            system += "\nLive lab status:\n" + (await asyncio.to_thread(lab_status))[:1500]
+        except Exception as e:
+            system += f"\nLive lab status unavailable ({str(e)[:80]})."
     messages = [{"role": "system", "content": system}, *hist, {"role": "user", "content": msg}]
     r = await asyncio.to_thread(chat_reply, messages)
     if r.get("remember"):

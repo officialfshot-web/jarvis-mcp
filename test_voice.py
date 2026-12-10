@@ -62,3 +62,12 @@ try:
 except ValueError:
     pass
 print("fact approval: ok")
+
+# A model answering as itself gets rotated out; Jarvis talking normally doesn't.
+for leak in ["I'm Qwen, I can't do that.", "As a large language model I cannot", "I was trained by Alibaba"]:
+    assert server.PERSONA_LEAK.search(leak), leak
+for ok in ["Right away, sir.", "Your server is up and the disk is 38% full.", "Meta glasses connected."]:
+    assert not server.PERSONA_LEAK.search(ok), ok
+assert server.LAB_WORDS.search("how's my server doing") and not server.LAB_WORDS.search("open notepad")
+assert "Never put shell commands" not in server.CHAT_SYSTEM and "PowerShell" in server.CHAT_SYSTEM
+print("persona + lab routing: ok")

@@ -276,7 +276,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (771 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (790 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -311,17 +311,17 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _save_frame L532-548: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 - _look L551-570: Glasses app asks about its newest frame; free models on the Victus ans
 - _gesture L583-642: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L662-666
-- _remember L674-686
-- chat_reply L689-718: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L721-736: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L739-767: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _memory L667-671
+- _remember L679-691
+- chat_reply L701-732: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L735-750: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L753-786: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
 - status L72-79
 
-## test_voice.py (64 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
+## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11
 - hangs L12-13
 - calls L17-22
