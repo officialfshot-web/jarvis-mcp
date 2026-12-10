@@ -14,7 +14,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (608 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+## autonomy.py (613 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
 - load L40-44
 - push L50-61
 - embed L64-76: Unit-length nomic-embed-text vector from the VM's Ollama, or None when
@@ -31,15 +31,15 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - ask L244-248: One small JSON reply from the free models (same provider rotation and 
 - judge L257-263
 - score L266-279: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
-- scorecard L282-304: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
-- shadow L307-312
-- readiness L315-339: How close each job is to running without free models: local share, plu
-- act L342-385
-- check_rule L399-416: Validated copy of a model-written rule, or raise ValueError.
-- watch L419-450
-- tick L453-463
-- loop L466-521
-- start L524-525
+- scorecard L282-309: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
+- shadow L312-317
+- readiness L320-344: How close each job is to running without free models: local share, plu
+- act L347-390
+- check_rule L404-421: Validated copy of a model-written rule, or raise ValueError.
+- watch L424-455
+- tick L458-468
+- loop L471-526
+- start L529-530
 
 ## free_task.py (1602 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
@@ -279,7 +279,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _swap L53-66: Replace the old span inside step texts; None if it appears nowhere (th
 - find L69-103: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
 
-## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
+## selftest.py (26 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
 ## server.py (988 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
@@ -332,7 +332,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - rpc L19-35
 - status L72-79
 
-## tasks.py (302 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+## tasks.py (353 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
 - connect L31-36
 - _event L39-41
 - _row L44-46
@@ -352,6 +352,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - register L207-241: MCP tools; called from server.py like free_task.register.
 - _classify L244-264: {idx: 'needs_you'} for items rules could not place. Model tier order b
 - brief L267-293: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
+- score_lines L296-307: Board lines for autonomy.scorecard.
+- selftest L310-342: Problems found (empty = OK): DB integrity, the decision math on a temp
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11

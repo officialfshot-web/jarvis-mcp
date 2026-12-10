@@ -293,6 +293,55 @@ def brief(con=None, now=None):
                       f"CAN WAIT ({len(wait)})", *("- " + x for x in wait[:6]), *extra[:6]])
 
 
+def score_lines(now, days=7):
+    """Board lines for autonomy.scorecard."""
+    con, t0 = connect(), now - days * 86400
+    q = lambda sql: con.execute(sql, (t0,)).fetchone()
+    done, failed, cost = q("SELECT SUM(state='done'), SUM(state='failed'), SUM(CASE WHEN state='done' THEN cost END) "
+                           "FROM tasks WHERE updated>?")
+    auto, = q("SELECT COUNT(*) FROM cards WHERE status='approved' AND created>?")
+    undos, = q("SELECT COUNT(*) FROM events WHERE kind='undo' AND ts>?")
+    done, failed = done or 0, failed or 0
+    return [f"Task success: {done}/{done + failed}" + (f" = {100 * done / (done + failed):.0f}%" if done + failed else ""),
+            "Cost per done task: " + (f"{(cost or 0) / done:.2f}" if done else "no data"),
+            f"Auto-approve errors (undone/approved, target 0): {undos}/{auto}"]
+
+
+def selftest():
+    """Problems found (empty = OK): DB integrity, the decision math on a temp DB, and a consistent backup copy."""
+    bad = []
+    con = connect()
+    if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        bad.append("jarvis.db integrity_check failed")
+    t = connect(":memory:")
+    try:
+        a = task_add(t, "a", deadline=time.time() + 3600)
+        task_add(t, "b", cost=5)
+        assert task_list(t)[0]["id"] == a, "priority order"
+        task_update(t, a, "working")
+        try:
+            task_update(t, a, "new")
+            bad.append("illegal transition accepted")
+        except ValueError:
+            pass
+        assert all(not decide(t, x)[0] for x in NEVER_AUTO), "NEVER_AUTO"
+        assert not decide(t, "x", "high", False)[0] and decide(t, "restart")[0], "risk rule"
+        undo(t, "restart")
+        assert not decide(t, "restart")[0], "undo block"
+        for _ in range(30):
+            tier_result(t, "ollama", False)
+            tier_result(t, "free", True)
+        assert tier_order(t, rng=random.Random(1))[0] == "free", "Thompson picker"
+        assert abs(w(time.time() - HALF_LIFE * 86400) - 0.5) < 1e-6, "decay"
+    except AssertionError as e:
+        bad.append(f"tasks unit test failed: {e}")
+    (DB.parent / "backup").mkdir(exist_ok=True)
+    dst = sqlite3.connect(DB.parent / "backup" / "jarvis.db")
+    con.backup(dst)
+    dst.close()
+    return bad
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["brief"]:
@@ -300,3 +349,5 @@ if __name__ == "__main__":
         text = brief()
         alerts.push("Morning brief", text[:3500], "default", "sunrise")
         print(text.splitlines()[0])
+    elif sys.argv[1:] == ["selftest"]:
+        print("\n".join(selftest()) or "tasks selftest OK")

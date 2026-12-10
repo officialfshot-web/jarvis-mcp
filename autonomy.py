@@ -301,6 +301,11 @@ def scorecard(days=7, now=None, log_lines=None, taps=None):
            "Calibration (Brier, 0 perfect, 0.25 coin flip): "
            + (f"{w['brier']:.3f} over {w['taps']} taps" if w["brier"] is not None else "no taps yet")
            + (f" ({prev['brier']:.3f})" if prev["brier"] is not None else "")]
+    try:
+        import tasks
+        out += tasks.score_lines(now, days)
+    except Exception as e:
+        out.append(f"Task board: unavailable ({str(e)[:80]})")
     return "\n".join(out + readiness(now - days * 86400, taps))
 
 
