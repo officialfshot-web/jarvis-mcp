@@ -93,6 +93,7 @@ print('opened; front window:',w.getActiveWindowTitle())
 # click coords are 0-1000 of the screen; on the lock screen every UI step stops with one clear line
 # defines _where(): front window title plus, for Chrome/Edge, the page URL
 WHERE_PY = ("import pygetwindow as _w,time\ndef _where():\n t=str(_w.getActiveWindowTitle());u=''\n"
+            " if not t.endswith(('Chrome','Edge','Brave')): return t\n"  # URL lookup searches the UI tree: ~0.9 s wasted elsewhere
             " try:\n  import uiautomation as a\n  e=a.ControlFromHandle(a.GetForegroundWindow())"
             ".EditControl(searchDepth=15,Name='Address and search bar')\n"
             "  u=e.GetValuePattern().Value if e.Exists(0.5,0.1) else ''\n except Exception: pass\n"
