@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 
 import localbrain as brain
+import uimatch
 
 MAX_STEPS = 15
 ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
@@ -110,13 +111,13 @@ UIA_LIST_PY = ("import uiautomation as a,json,time\n"
                "  try:\n   n=(c.Name or '').strip()\n"
                "   if c.ControlTypeName in K and n and not c.IsOffscreen:\n"
                "    r=c.BoundingRectangle\n"
-               "    if r.right>r.left and r.bottom>r.top: out.append([n[:60],round((r.left+r.right)/2/SW*1000),round((r.top+r.bottom)/2/SH*1000)])\n"
+               "    if r.right>r.left and r.bottom>r.top: out.append([n[:60],round((r.left+r.right)/2/SW*1000),round((r.top+r.bottom)/2/SH*1000),c.ControlTypeName[:-7]])\n"
                "  except Exception: pass\n return out\n"
                "import pygetwindow as _w;print('TITLE:'+str(_w.getActiveWindowTitle()))\n"  # same source as locate's later check
                "fg=a.ControlFromHandle(a.GetForegroundWindow())\n"
                "els=walk(fg,2.5);tb=a.PaneControl(searchDepth=1,ClassName='Shell_TrayWnd')\n"
                "if tb.Exists(0,0): els+=walk(tb,0.8)\n"
-               "print('UIA:'+json.dumps(els[:250]))\n")
+               "print('SCREEN:%d,%d'%(SW,SH));print('UIA:'+json.dumps(els[:250]))\n")
 UI_PY = ("import pyautogui as g,sys,ctypes;U=ctypes.windll.user32;U.OpenInputDesktop.restype=ctypes.c_void_p;"
          "U.SwitchDesktop.argtypes=[ctypes.c_void_p];_d=U.OpenInputDesktop(0,0,256);"
          "_d and U.SwitchDesktop(_d) or (print('failed: the PC is locked, sign in on the Lenovo first'),sys.exit(1));"
@@ -189,8 +190,9 @@ SYSTEM = """You control a Windows PC by planning PowerShell steps. Reply with ON
   {"type": "ps", "command": "<one PowerShell command or short script>"}
   {"type": "recipe", "name": "<saved recipe name>", "args": "<text args or empty>"}
   {"type": "url", "url": "<https://...>"}   opens it in the default browser on the user's desktop
-  {"type": "locate", "what": "<thing on screen, e.g. 'the first video thumbnail on the YouTube homepage'>"}
-      screenshots the screen and returns its center as x,y on a 0-1000 scale of the screen
+  {"type": "locate", "what": "<the control's VISIBLE name or text, e.g. 'the Sign in button', 'Spotify on the taskbar'>"}
+      finds that named control (or its text on screen) and returns its center as x,y on a 0-1000 scale; it
+      reports not found rather than guess, so use the exact words shown on screen
   {"type": "click", "x": <0-1000>, "y": <0-1000>, "clicks": 1}   real mouse click; ONLY at the x,y the LAST locate returned
   {"type": "focus", "app": "<window title or program name>"}   brings that window to the front (launches it if needed)
   {"type": "type", "app": "<window or program>", "text": "<text>", "enter": false}   focuses it, pastes text (newlines kept)
@@ -448,35 +450,6 @@ def _openrouter(messages: list, timeout: int, json_mode: bool = True, max_tokens
 
 
 PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2, "openrouter": _openrouter, "ollama": _ollama}
-
-
-def _locate(jpeg_b64: str, what: str) -> str:
-    """Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a 0-1000 scale."""
-    key = os.environ.get("GEMINI_API_KEY", "")
-    if not key:
-        raise RuntimeError("GEMINI_API_KEY not set")
-    prompt = (f"Find: {what}. Reply ONLY JSON {{\"found\": true|false, \"x\": <0-1000>, \"y\": <0-1000>, \"note\": \"<5 words>\"}}"
-              " where x,y is the CENTER of it, scaled 0-1000 across the image width/height.")
-    body = {"contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "image/jpeg", "data": jpeg_b64}},
-                                                       {"text": prompt}]}],
-               "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
-    err = None
-    for m in (GEMINI_MODEL, "gemini-flash-lite-latest", GEMINI_MODEL):  # Groq has no vision model; overloads are brief
-        try:
-            r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
-                      body, {"x-goog-api-key": key}, 20)
-            break
-        except urllib.error.HTTPError as e:
-            err = e
-            if e.code not in (429, 500, 503):
-                raise
-    else:
-        raise err
-    _count("gemini", tokens=int(r.get("usageMetadata", {}).get("totalTokenCount", 0)))
-    d = _json("".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"] if not p.get("thought")))
-    if not d.get("found"):
-        return f"not found ({d.get('note', '')})"
-    return f"x={int(d['x'])} y={int(d['y'])} ({d.get('note', '')})"
 
 
 def _json(text: str) -> dict:
@@ -990,40 +963,35 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         if k == "key":
             keys = [x.strip().lower() for x in str(step.get("keys", "")).split("+") if x.strip()]
             return pyui(f"g.hotkey(*{keys!r});print('pressed')")
-        # locate: screenshot -> Gemini vision -> 0-1000 coords, then remember window + what the spot looks like
+        # locate: named control or on-screen text -> 0-1000 coords, then remember window + what the spot looks like
         SEEN.clear()
         what = str(step.get("what", ""))
-        # 1st: named controls (UI Automation) + Groq picks one: exact position, ~2 s, no vision quota.
-        # Measured on 9 taskbar targets: 9/9 vs Gemini Flash-Lite vision 1/9 (Flash: 16 s, 20 calls/day).
-        t0, res, before = time.time(), "", ""
+        # Token-free: (1) match the description to named controls (UI Automation) locally, (2) else find its words
+        # as text with Windows OCR, (3) else report not found. Never guesses: a wrong click costs more than a miss.
+        # Measured (perf/eval_locate.py, 71 labeled cases): 68 right, 3 not-found, 0 wrong; ~2 ms, 0 tokens.
+        t0, res = time.time(), ""
         ok, out = pyui(UIA_LIST_PY, 20)
         m = re.search(r"TITLE:(.*)", out)
         before = m.group(1).strip() if m else front()
         m = re.search(r"UIA:(.*)", out)
         els = json.loads(m.group(1)) if m else []
-        lst = "\n".join(f"{i}: {' '.join(e[0].split())}" for i, e in enumerate(els))  # names can hold line breaks
-        # qwen first: the planner's model (gpt-oss) has only 8k tokens/min on Groq's free tier, a pick costs ~0.5-3k
-        for prov in ("qwen", "groq") if els else ():
-            try:
-                txt, _, tok = PROVIDERS[prov]([{"role": "user", "content": f"UI elements on screen:\n{lst}\n\nWhich one is: {what}? "
-                                               "Reply ONLY JSON {\"i\": <index, or -1 if none clearly fits>}"}], 10, True, 300, 0.0)
-                _count(prov, tokens=tok)
-                i = int(_json(txt).get("i", -1))
-                if 0 <= i < len(els):
-                    res = f"x={els[i][1]} y={els[i][2]}"
-                    _log(f"[uia-locate] {what[:50]!r} -> {els[i][0]!r} {res} via {prov} ({len(els)} controls, {time.time() - t0:.1f}s)")
-                break
-            except Exception as e:
-                _log(f"[uia-locate] {what[:50]!r} {prov} failed: {str(e)[:100]}")
-        if not res:  # no named control fits (games, canvases, images): vision
-            _log(f"[uia-locate] {what[:50]!r} -> vision ({len(els)} controls)")
-            r = pc("/screenshot", {"width": 1280}, timeout=20)
-            if "error" in r:
-                return False, r["error"]
-            try:
-                res = _locate(r["image_b64"], what)
-            except Exception as e:
-                return False, f"locate failed: {str(e)[:150]}"
+        i, top, lead = uimatch.match(what, els)
+        if i >= 0:
+            res = f"x={els[i][1]} y={els[i][2]}"
+            _log(f"[locate] {what[:50]!r} -> {els[i][0]!r} {res} (score {top}, lead {lead}, {len(els)} controls, {time.time() - t0:.1f}s)")
+        else:
+            words = [w for w in uimatch._words(re.sub(r"[(].*?[)]", " ", what)) if w not in uimatch.FILLER | uimatch.WEAK]
+            sc = re.search(r"SCREEN:(\d+),(\d+)", out)
+            # shortcut: OCR takes the first line holding these words; a repeated word could pick the wrong copy
+            if words and sc and any(len(w) >= 3 for w in words):
+                o = ocr("find", " ".join(words[:4]))
+                m = re.search(r"at (\d+),(\d+)", o)
+                if o.startswith("ok found") and m:
+                    res = f"x={round(int(m.group(1)) / int(sc.group(1)) * 1000)} y={round(int(m.group(2)) / int(sc.group(2)) * 1000)}"
+            _log(f"[locate] {what[:50]!r} -> {res or 'not found'} (best control score {top}, lead {lead}; OCR {' '.join(words[:4])!r})")
+            if not res:
+                return False, (f"not found: no control or on-screen text matches {what!r}. Describe it by its visible "
+                               f"name or text, or check the right window is in front.\nfront window: {before}")
         m = re.match(r"x=(\d+) y=(\d+)", res)
         if not m:
             return False, f"{res}\nfront window: {before}"
