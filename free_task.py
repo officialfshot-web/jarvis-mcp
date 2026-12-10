@@ -194,7 +194,7 @@ GROQ_PREFS = [m.strip() for m in os.environ.get(
 _GROQ_LIVE: list = []  # resolved [primary, second]; cleared on a 404 so the next call re-resolves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
 GEMINI2_MODEL = os.environ.get("FREE_TASK_GEMINI2_MODEL", "gemini-flash-lite-latest")  # own daily quota on the free tier
-MAX_OUT = {"openrouter": 16384, "ollama": 4096, "groq": 65536, "qwen": 40960, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens
+MAX_OUT = {"openrouter": 16384, "ollama": 4096, "groq": 65536, "qwen": 16384, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens (Groq rejects qwen above 16384 with HTTP 400)
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
 DAILY_TOKENS = {"openrouter": 1_000_000, "ollama": 10**12, "groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
 NEAR_LIMIT = 0.9  # skip a provider once it has used this share of its daily tokens
