@@ -815,6 +815,13 @@ def _recipe_put(key: str, steps: list) -> None:
 LEARNED = Path("/home/jarvis/work/data/learned_rules.md")
 
 
+def _recipe_steps(steps: list) -> list:
+    """Steps to save as a recipe. A click keeps no coordinates: on replay it clicks wherever the locate before it
+    finds the control then, so a moved window or button still works (locate is token-free and never guesses)."""
+    return [{"type": "click", "at": "located", "clicks": int(st.get("clicks", 1))} if st.get("type") == "click" else st
+            for st in steps]
+
+
 def _recipe_drop(key: str) -> None:
     try:
         d = json.loads(PC_RECIPES.read_text())
@@ -940,6 +947,8 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             SEEN.clear()  # one locate = one click
             if not seen:
                 return False, "refused: blind click. Run a locate for the thing first, then click its x,y."
+            if step.get("at") == "located":  # recipe replay: click where locate just found it
+                x, y = float(seen["x"]), float(seen["y"])
             if abs(x - seen["x"]) > 15 or abs(y - seen["y"]) > 15:
                 return False, (f"refused: click x={x:.0f} y={y:.0f} is not where locate found "
                                f"'{seen['what']}' (x={seen['x']} y={seen['y']}). Locate again.")
@@ -1182,8 +1191,8 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             return True
 
         cached = None if "fresh" in goal.lower() else _recipe_get(key)
-        if cached and any(st.get("type") in ("click", "locate") for st in cached):
-            _recipe_drop(key)  # old recipe with blind coordinate clicks
+        if cached and any(st.get("type") == "click" and st.get("at") != "located" for st in cached):
+            _recipe_drop(key)  # old recipe with fixed-coordinate clicks
             cached = None
         if cached:
             if _replay(cached):
@@ -1211,8 +1220,8 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                 kind = step.get("type")
                 if kind == "done":
                     ok_d = bool(step.get("ok", True))
-                    if ok_d and done_steps and not any(d.get("type") in ("locate", "click") for d in done_steps):
-                        _recipe_put(key, done_steps)
+                    if ok_d and done_steps:
+                        _recipe_put(key, _recipe_steps(done_steps))
                     return ok_d, str(step.get("summary", "done")).strip()
                 if steps_run >= MAX_STEPS:
                     return False, f"hit the {MAX_STEPS}-step limit"
@@ -1466,4 +1475,7 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert wilson_low(0, 0) == 0 and abs(wilson_low(150, 150) - 0.975) < 0.01 and wilson_low(9, 10) < 0.9
     globals()["COLLEGE"] = Path("/tmp/college_selfcheck.jsonl")  # keep test rows out of the real log
     assert _route("pause youtube", ("pause", "")) is None  # shadow: the regex result stands
+    _r = _recipe_steps([{"type": "locate", "what": "Sign in"}, {"type": "click", "x": 41, "y": 77, "clicks": 2},
+                        {"type": "key", "keys": "enter"}])
+    assert _r[1] == {"type": "click", "at": "located", "clicks": 2} and _r[0]["what"] == "Sign in" and len(_r) == 3, _r
     print("free_task self-check ok")
