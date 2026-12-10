@@ -34,6 +34,10 @@ def connect(db=None):
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+    for col, decl in (("after", "REAL"), ("tries", "INTEGER DEFAULT 0")):  # added for worker retries
+        if col not in cols:
+            con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {decl}")
     return con
 
 
@@ -58,7 +62,7 @@ def _when(s):
         return (d if d.tzinfo else d.replace(tzinfo=TZ)).timestamp()
 
 
-def task_add(con, title, type="general", deadline=None, cost=0.0, idem_key=None):
+def task_add(con, title, type="general", deadline=None, cost=0.0, idem_key=None, after=None, tries=0, result=None):
     """New task id; the same idem_key returns the existing task instead of a duplicate."""
     if not title.strip():
         raise ValueError("title is empty")
@@ -70,10 +74,10 @@ def task_add(con, title, type="general", deadline=None, cost=0.0, idem_key=None)
                 con.execute("COMMIT")
                 return r[0]
         now = time.time()
-        tid = con.execute("INSERT INTO tasks(title,type,state,created,updated,deadline,cost,idem_key) "
-                          "VALUES(?,?,'new',?,?,?,?,?)",
+        tid = con.execute("INSERT INTO tasks(title,type,state,created,updated,deadline,cost,idem_key,after,tries,result) "
+                          "VALUES(?,?,'new',?,?,?,?,?,?,?,?)",
                           (title.strip(), type or "general", now, now, _when(deadline), float(cost or 0),
-                           idem_key or None)).lastrowid
+                           idem_key or None, after, tries, result)).lastrowid
         _event(con, "task", tid, _row(con, "tasks", tid))
         con.execute("COMMIT")
         return tid
@@ -305,7 +309,16 @@ def score_lines(now, days=7):
     done, failed = done or 0, failed or 0
     return [f"Task success: {done}/{done + failed}" + (f" = {100 * done / (done + failed):.0f}%" if done + failed else ""),
             "Cost per done task: " + (f"{(cost or 0) / done:.2f}" if done else "no data"),
-            f"Auto-approve errors (undone/approved, target 0): {undos}/{auto}"]
+            f"Auto-approve errors (undone/approved, target 0): {undos}/{auto}",
+            _brier(con, t0)]
+
+
+def _brier(con, t0):
+    """Mean (predicted - actual)^2 of worker jobs: 0 = perfect, 0.25 = coin flip; falling = Jarvis is learning."""
+    xs = [json.loads(j) for (j,) in con.execute("SELECT json FROM events WHERE kind='job' AND ts>?", (t0,))]
+    if not xs:
+        return "Worker prediction (Brier): no jobs yet"
+    return f"Worker prediction (Brier, 0 perfect, 0.25 coin flip): {sum((x['pred'] - x['ok']) ** 2 for x in xs) / len(xs):.3f} over {len(xs)} jobs"
 
 
 RISKY = re.compile(r"\b(pay|payment|buy|purchase|order|delete|remove|wipe|erase|format|send|email|text|message|"
@@ -321,7 +334,28 @@ def pick(con, now=None):
             task_update(con, t["id"], "failed", "worker: no result within 30 min")
         else:
             return None  # one job at a time
-    return next((t for t in task_list(con, "new", now) if t["type"] != "manual"), None)
+    return next((t for t in task_list(con, "new", now) if t["type"] != "manual" and (t["after"] or 0) <= now), None)
+
+
+def skill(con, ttype, now=None):
+    """Decayed (successes, tries) of worker jobs for this task type."""
+    k = n = 0.0
+    for ts, j in con.execute("SELECT ts, json FROM events WHERE kind='job'"):
+        d = json.loads(j)
+        if d.get("type") == ttype:
+            x = w(ts, now)
+            n += x
+            k += x * bool(d.get("ok"))
+    return k, n
+
+
+def wilson_hi(k, n, z=1.96):
+    """95% Wilson upper bound on a success rate: below 0.2 means 'clearly bad at this', not just unlucky."""
+    p = k / n
+    return (p + z * z / (2 * n) + z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+
+
+MAX_TRIES = 3  # first attempt + 2 retries, 1 h then 2 h later
 
 
 def work(con=None, run=None):
@@ -336,6 +370,11 @@ def work(con=None, run=None):
         task_update(con, t["id"], "parked", f"Jarvis declined to run it ({reason}"
                     + (f", '{hit.group(0)}'" if hit else "") + "). Do it yourself or reword it.")
         return f"#{t['id']} parked"
+    k, n = skill(con, t["type"])
+    if n and wilson_hi(k, n) < 0.2:  # zero successes: gives up after ~16 decayed tries
+        task_update(con, t["id"], "parked", f"Jarvis keeps failing '{t['type']}' tasks ({k:.0f} of {n:.0f} recent "
+                    "tries worked): do it yourself, or add it with another type to let Jarvis try again.")
+        return f"#{t['id']} parked (low skill)"
     if run is None:
         import socket
         try:
@@ -344,14 +383,22 @@ def work(con=None, run=None):
             return "PC offline: waiting"
         import hud
         run = lambda goal: hud.mcp_tool("free_task", {"goal": goal}, timeout=1000)
+    pred = (k + 1) / (n + 2)  # predicted success, scored afterwards (Brier) to show whether Jarvis is learning
+    goal = t["title"] + (f"\nAn earlier attempt failed with: {t['result'][:300]}. Try a different approach."
+                         if (t["tries"] or 0) and t["result"] else "")
     task_update(con, t["id"], "working")
     try:
-        line = run(t["title"])
+        line = run(goal)
     except Exception as e:
         line = f"failure: {type(e).__name__}: {str(e)[:150]}"
     ok = line.startswith("success")
     tier_result(con, "free", ok)
+    _event(con, "job", t["id"], {"type": t["type"], "pred": round(pred, 3), "ok": ok})
     task_update(con, t["id"], "done" if ok else "failed", line[:500])
+    tries = (t["tries"] or 0) + 1
+    if not ok and tries < MAX_TRIES:
+        task_add(con, t["title"], t["type"], t["deadline"], t["cost"], f"retry:{t['idem_key'] or t['id']}:{tries}",
+                 time.time() + 3600 * 2 ** (tries - 1), tries, line[:500])
     return f"#{t['id']} {'done' if ok else 'failed'}"
 
 
@@ -388,6 +435,21 @@ def selftest():
         assert work(u, run=lambda g: "x") == f"#{r} parked", "risky gate"
         assert work(u, run=lambda g: "success: 40 GB free") == f"#{ok} done", "worker run"
         assert work(u, run=lambda g: "x") == "nothing to do", "manual skipped"
+        v = connect(":memory:")
+        f = task_add(v, "flaky job", type="flaky")
+        seen = []
+        assert work(v, run=lambda g: seen.append(g) or "failure: boom") == f"#{f} failed", "fail"
+        rt = task_list(v, "new")[0]
+        assert rt["tries"] == 1 and rt["after"] > time.time() + 3000 and pick(v) is None, "retry waits 1 h"
+        v.execute("UPDATE tasks SET after=0 WHERE id=?", (rt["id"],))
+        work(v, run=lambda g: seen.append(g) or "failure: boom")
+        assert "boom" in seen[1], "retry carries the failure"
+        for _ in range(14):
+            _event(v, "job", 0, {"type": "flaky", "pred": 0.5, "ok": False})
+        v.execute("UPDATE tasks SET after=0")
+        assert "low skill" in work(v, run=lambda g: "x"), "skill gate"
+        assert abs(wilson_hi(0, 4) - 0.49) < 0.01 and wilson_hi(0, 20) < 0.2, "Wilson upper bound"
+        assert "over 16 jobs" in _brier(v, 0), "Brier"
     except AssertionError as e:
         bad.append(f"tasks unit test failed: {e}")
     (DB.parent / "backup").mkdir(exist_ok=True)

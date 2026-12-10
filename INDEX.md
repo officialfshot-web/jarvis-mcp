@@ -332,30 +332,33 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - rpc L19-35
 - status L72-79
 
-## tasks.py (410 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
-- connect L32-37
-- _event L40-42
-- _row L45-47
-- _when L50-58: Deadline as epoch seconds from '' / epoch / ISO text (naive = America/
-- task_add L61-82: New task id; the same idem_key returns the existing task instead of a 
-- task_update L85-112: Apply changes; illegal state transitions raise ValueError. Returns the
-- w L117-119: Time-decay weight of a sample taken at epoch ts.
-- interest L122-130: I: Beta mean (acted + 1) / (n + 2) over finished tasks of this type, a
-- task_list L133-145: Tasks with priority p = 0.5*U + 0.4*I - 0.1*C, best first.
-- decide L148-158: (approved, reason) with no human in the loop.
-- approve L161-175: Decide, record the decision as an answered card (+ event), return (car
-- undo L178-180: An auto-approved action was undone: block that action type for HALF_LI
-- tier_order L183-193: Thompson sampling: draw Beta(s+1, n-s+1) per tier from decayed outcome
-- tier_result L196-197
-- events_after L200-201
-- _line L204-205
-- register L208-242: MCP tools; called from server.py like free_task.register.
-- _classify L245-265: {idx: 'needs_you'} for items rules could not place. Model tier order b
-- brief L268-294: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
-- score_lines L297-308: Board lines for autonomy.scorecard.
-- pick L316-324: Top-P 'new' task the worker may run, or None. Type 'manual' is the own
-- work L327-355: One worker round: gate the top task, run it on the PC with free_task, 
-- selftest L358-397: Problems found (empty = OK): DB integrity, the decision math on a temp
+## tasks.py (472 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+- connect L32-41
+- _event L44-46
+- _row L49-51
+- _when L54-62: Deadline as epoch seconds from '' / epoch / ISO text (naive = America/
+- task_add L65-86: New task id; the same idem_key returns the existing task instead of a 
+- task_update L89-116: Apply changes; illegal state transitions raise ValueError. Returns the
+- w L121-123: Time-decay weight of a sample taken at epoch ts.
+- interest L126-134: I: Beta mean (acted + 1) / (n + 2) over finished tasks of this type, a
+- task_list L137-149: Tasks with priority p = 0.5*U + 0.4*I - 0.1*C, best first.
+- decide L152-162: (approved, reason) with no human in the loop.
+- approve L165-179: Decide, record the decision as an answered card (+ event), return (car
+- undo L182-184: An auto-approved action was undone: block that action type for HALF_LI
+- tier_order L187-197: Thompson sampling: draw Beta(s+1, n-s+1) per tier from decayed outcome
+- tier_result L200-201
+- events_after L204-205
+- _line L208-209
+- register L212-246: MCP tools; called from server.py like free_task.register.
+- _classify L249-269: {idx: 'needs_you'} for items rules could not place. Model tier order b
+- brief L272-298: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
+- score_lines L301-313: Board lines for autonomy.scorecard.
+- _brier L316-321: Mean (predicted - actual)^2 of worker jobs: 0 = perfect, 0.25 = coin f
+- pick L329-337: Top-P 'new' task the worker may run, or None. Type 'manual' is the own
+- skill L340-349: Decayed (successes, tries) of worker jobs for this task type.
+- wilson_hi L352-355: 95% Wilson upper bound on a success rate: below 0.2 means 'clearly bad
+- work L361-402: One worker round: gate the top task, run it on the PC with free_task, 
+- selftest L405-459: Problems found (empty = OK): DB integrity, the decision math on a temp
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11
