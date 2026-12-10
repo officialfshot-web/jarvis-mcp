@@ -774,7 +774,8 @@ async def _gesture(scope, receive, send, src):
             # Worded as a request so it is never taken as a raw PowerShell command, and it can't unlock destructive mode.
             goal = "The user asked by voice from their glasses: " + re.sub(r"(?i)allow\s+destructive", "", arg)
             out = str(free_task.VOICE["free_task"](goal))
-            failed = out.lower().startswith(("failed", "error", "blocked", "refused"))
+            # free_task answers "success: ..." or "failure: ...", plus "busy: ..." / "still running ..." when it didn't run it
+            failed = out.lower().startswith(("fail", "error", "blocked", "refused", "busy", "not done", "still running"))
             return {"error": out[:200]} if failed else {"ok": True, "result": out[:200]}
         if kind == "click_text":  # UI Automation first (fast), then on-screen text reading
             out = free_task.VOICE["click_text"](arg)

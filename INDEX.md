@@ -280,7 +280,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (985 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (986 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -319,13 +319,13 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _warm_vision L669-675: Frames are arriving: make sure the glasses vision model is loaded befo
 - _save_frame L678-695: Glasses test app: keep only the newest JPEG (overwrite, no history), o
 - _look L698-717: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L730-789: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _job_start L796-837: POST /job: same body as /gesture, but answers at once with an id; GET 
-- _memory L862-866
-- _remember L874-886
-- chat_reply L896-927: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L930-945: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L948-981: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _gesture L730-790: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _job_start L797-838: POST /job: same body as /gesture, but answers at once with an id; GET 
+- _memory L863-867
+- _remember L875-887
+- chat_reply L897-928: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L931-946: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L949-982: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
