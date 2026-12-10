@@ -44,7 +44,6 @@ flowchart LR
   ALR --> R & P1 & P2
   AUT -- push --> NT --> N
   ALR -- push --> NT
-  N -- tap 👍/👎 --> NT -- feedback --> AUT
 ```
 
 ## 2. Inside the VM
@@ -67,9 +66,9 @@ flowchart TB
   GATE -->|unsure| JUDGE[free-model judge]
   JUDGE --> DEC
   JUDGE -->|weight 0.5| LEARN["learn()"]
-  DEC -->|important| PUSH[ntfy push + feedback buttons]
+  DEC -->|important| PUSH[ntfy alert]
+  DEC -.->|1 in 10 sure ones| JUDGE
   DEC -->|unsure / judge failed| REVIEW[review_queue.jsonl → planner]
-  PUSH --> TAP[user tap] -->|weight 1| LEARN
   LEARN --> MEM[(embed_memory.json)]
   T2[hourly] --> SC[scorecard.txt]
   T3[watchdog 5 min] -.restarts.-> MCP[jarvis-mcp]
@@ -121,12 +120,11 @@ sequenceDiagram
     B->>J: ask important/noise
     J-->>B: label (learn at weight 0.5)
     alt important
-      J-->>U: push with 👍/👎
+      J-->>U: alert
     else judge failed
       J-->>Q: queue for morning planner
     end
   end
-  U-->>B: tap → learn at weight 1
 ```
 
 ---
@@ -173,14 +171,13 @@ The memory decides alone only if $H(p) < 0.47$ bits, which is the same as $p > 0
 
 | Source | Weight $\lambda$ of the stored example |
 |---|---|
-| Your tap 👍/👎 on a push | 1.0 |
-| Free judge verdict | 0.5 |
+| Free judge verdict (unsure cases, and spot checks that caught a mistake) | 0.5 |
 
 $$
-N \leftarrow N + \lambda,\qquad \lambda \in \{1, 0.5\}\quad\text{(newest 1000 examples kept)}
+N \leftarrow N + \lambda,\qquad \lambda = 0.5\quad\text{(newest 1000 examples kept)}
 $$
 
-So the judge teaches the memory, but your taps count twice as much and override it over time. The more it learns, the fewer judge calls → cost trends toward 0.
+No human labels (Dec 2026: the 👍/👎 taps were removed). The judge teaches the memory, and 1 in 10 of the memory's *sure* decisions is re-judged as a spot check. A wrong one is corrected at once; and if the last 30 days of checks put its accuracy's 95% Wilson **upper** bound below 0.9, the entropy gate is bypassed and the judge decides until the memory recovers. The more it learns, the fewer judge calls → cost trends toward 0.
 
 ### 4.4 "Getting slow" early warning (alerts.py)
 
@@ -213,10 +210,11 @@ Learned baselines at deploy: Router 1.38 ms · pve1 0.16 ms · pve2 8.76 ms · I
 | Success rate | $S = \dfrac{\text{tasks succeeded}}{\text{tasks run}}$ | ↑ |
 | Cost per success | $C = \dfrac{\text{free tokens used}}{\text{tasks succeeded}}$ | ↓ |
 | Reuse rate | $R = \dfrac{\text{tasks solved by saved recipe}}{\text{tasks run}}$ | ↑ |
-| Alert precision | $P = \dfrac{\text{pushes you marked 👍}}{\text{pushes you rated}}$ | ↑ |
+| Spot-check agreement | $A = \dfrac{\text{memory decisions the judge agreed with}}{\text{spot checks}}$ | ↑ |
+| Failure causes | count per cause (`autonomy.CAUSES`), flagged "rising" when ≥ 3 and above the week before | ↓ |
 | Calibration (Brier) | $B = \dfrac{1}{n}\sum_i (p_i - y_i)^2$ | ↓ (0 = perfect, 0.25 = coin flip) |
 
-First live reading: $S = 37/67 = 55\%$, $C \approx 11{,}242$ tokens/success, $R = 2/67 = 3\%$. $P$ and $B$ fill in as you tap feedback buttons.
+First live reading: $S = 37/67 = 55\%$, $C \approx 11{,}242$ tokens/success, $R = 2/67 = 3\%$. $A$ and $B$ fill in from spot checks (older entries in the log are past taps).
 
 ### 4.6 Cost of the Claude planner (measured)
 

@@ -31,7 +31,7 @@ Jarvis is a home-lab assistant you talk to through Claude (or a phone, or smart 
 | 🖥️ **Drives the PC** | Opens apps, clicks buttons by name or by on-screen text, fills forms, and replays saved recipes for free. |
 | 🛰️ **Watches the lab** | Checks the router, both Proxmox nodes and the internet every minute, and warns *before* something gets slow. |
 | 🔔 **Proactive** | Rules in plain English ("tell me when pve2 goes down", "digest at 8am"). Fires on change, not on every tick. |
-| 🧠 **Learns what you care about** | A local embedding memory (Ollama, free) learns from 👍/👎 taps on your phone. The more you tap, the fewer model calls it makes. |
+| 🧠 **Learns what you care about** | A local embedding memory (Ollama, free) learns from a free-model judge and grades itself with spot checks: no taps, no buttons. The more it learns, the fewer model calls it makes. |
 | 🎵 **Instant music** | "Play me one of my favorite songs" answers in ~0.5 s with the song name (from your YouTube Music Recap); the music follows. |
 | 🎓 **Unplugs its own AI** | Local math runs next to the free models in shadow mode and takes over once it proves itself (95% confidence bound). |
 | 📋 **Task board** | Jobs queue up with a priority score; a worker does them every 15 minutes and retries failures with what went wrong. |
@@ -59,7 +59,7 @@ Purple = Jarvis · teal = network, hosts and free parts · gray = outside servic
 ```mermaid
 flowchart LR
   subgraph Phone
-    N[ntfy app<br/>pushes + 👍/👎]
+    N[ntfy app<br/>alerts only]
   end
   subgraph Cloud
     CF[Cloudflare tunnel]
@@ -106,19 +106,19 @@ flowchart TB
   E[event: page changed · app opened · host down · timer] --> F["embedding v<br/>(nomic-embed-text, local)"]
   F --> B["memory probe → p"]
   B --> H{"H(p) < 0.47 bits?<br/>(p > 0.9 or p < 0.1)"}
-  H -- sure --> D{p > 0.5?}
-  D -- yes --> PUSH[📱 push with 👍/👎]
+  H -- "sure + spot checks OK" --> D{p > 0.5?}
+  D -- yes --> PUSH[📱 alert]
+  D -. "1 in 10: re-judged" .-> J
   D -- no --> DROP[drop as noise]
   H -- unsure --> J[free-model judge]
   J -- important --> PUSH
   J -- noise --> DROP
   J -- "label × 0.5" --> L[(learn)]
   J -- failed --> Q[review queue → morning brief]
-  PUSH -- "your tap × 1.0" --> L
   L --> B
 ```
 
-The loop shrinks over time: every judge answer and every tap is stored in the memory, so it becomes "sure" more often and skips the model call.
+The loop shrinks over time: every judge answer is stored in the memory, so it becomes "sure" more often and skips the model call. One in ten "sure" decisions is re-judged anyway (a spot check); if those checks show it is clearly worse than the 90% it claims (Wilson upper bound < 0.9), it stops deciding alone until it recovers. Nobody has to tap anything.
 
 ---
 
@@ -132,7 +132,9 @@ The loop shrinks over time: every judge answer and every tap is stored in the me
 | **Calibration** | $\hat p=\sigma(a\,s+b)$; $a,b$ by Newton on leave-one-out scores, penalty $0.01\,a^2$ | Turns the score into a probability honestly: each example is scored without itself. |
 | **Evidence shrink** | $p=\dfrac{1+N\hat p}{2+N},\quad N=\sum_i\lambda_i$ | Little evidence keeps $p$ near 0.5, so a new rule always asks the judge first. One class seen so far: $p=\frac{1+N_1}{2+N}$. |
 | **Entropy gate** | $H(p)=-p\log_2p-(1-p)\log_2(1-p)<0.47$ | Decides alone only when at least 90% sure either way. |
-| **Learning** | store $(v,\,y,\,\lambda)$, $\lambda\in\{1,\ 0.5\}$, newest 1000 kept | Your taps count twice as much as the judge's answers. Ollama down: $p=0.5$, the judge decides. |
+| **Learning** | store $(v,\,y,\,\lambda)$, $\lambda = 0.5$ per judge label, newest 1000 kept | Judge answers and spot-check corrections teach the memory. Ollama down: $p=0.5$, the judge decides. |
+| **Self-trust** | decide alone only while $1 - a_{lo}(\text{wrong}, n) \ge 0.9$ over the last 30 days of spot checks ($n \ge 10$) | The Wilson upper bound of its audited accuracy: stops trusting itself only on clear evidence. |
+| **Failure causes** | each failed job matched to a cause (models down, ran out of steps, timed out, couldn't find it, PC tools missing, …); "rising" if ≥ 3 and above last week | The brief and the scorecard say *what* is going wrong, not just how often. |
 | **Latency baseline** | $m\mathrel{+}=\alpha d,\quad v\leftarrow(1-\alpha)(v+\alpha d^2),\quad \alpha=0.05$ | Each host's normal speed and its jitter. |
 | **Slow test** | $x>m+\max(3\sigma,\ 20\text{ms},\ m)$ | Slow means 3σ out, at least 20 ms, and double normal, for 2 minutes. |
 | **Loop guard** | $s_t=\text{hash}(\text{window},\text{step},\text{result})$, stop if any $s_t$ appears 3× | Failed jobs stop in ~30 s instead of the 105 s timeout. |
@@ -140,7 +142,7 @@ The loop shrinks over time: every judge answer and every tap is stored in the me
 | **Router** | TF-IDF (char 3-grams + words), $\cos(q,x)=\frac{q\cdot x}{\lVert q\rVert\lVert x\rVert}\ge\tau$ and gap $\ge 0.15$ | Maps "put on my favs" to a known command in <1 ms; else leaves it to the AI. $\tau$ starts at 0.55 and rises above any confirmed wrong match. |
 | **Build/action pick** | $z=\ln\frac{N_b+1}{N_a+1}+\frac{1}{n^{0.75}}\sum_w \ln\frac{P(w\mid b)}{P(w\mid a)}$ (multinomial NB, tempered) | Skips the spec model call for plain action jobs. Tempering: Brier 0.108 → 0.040, confident errors 6 → 1. |
 | **Takeover bar** | Wilson 95% lower bound $a_{lo}\ge 0.95$ over ≥30 shadow samples | Local math replaces a model only after ~73+ straight agreements on live data. |
-| **Scorecard** | $S=\tfrac{\text{ok}}{\text{runs}},\ C=\tfrac{\text{tokens}}{\text{ok}},\ R=\tfrac{\text{recipe}}{\text{runs}},\ P=\tfrac{\text{liked}}{\text{rated}},\ B=\tfrac1n\sum(p_i-y_i)^2$ | How smart it is: success, cost, reuse, precision, calibration. |
+| **Scorecard** | $S=\tfrac{\text{ok}}{\text{runs}},\ C=\tfrac{\text{tokens}}{\text{ok}},\ R=\tfrac{\text{recipe}}{\text{runs}},\ A=\tfrac{\text{spot checks agreed}}{\text{checked}},\ B=\tfrac1n\sum(p_i-y_i)^2$ | How smart it is: success, cost, reuse, precision, calibration. |
 
 > [!NOTE]
 > **Worked example.** On a "Grades" page watch, "Final grade posted" and "Cookie banner updated" embed at cosine 0.91 because the page wording dominates, so no similarity threshold can tell them apart. The centroid difference $s$ cancels that shared part. In a simulation with 24 real embedded events (12 grade posts, 12 kinds of page noise, 200 events, 12 runs), the memory asked the judge about 26 times, then decided alone, with 0 confident mistakes in 2,400 decisions. It also decided 20 of 24 never-seen texts confidently, all correctly. A brand-new rule starts at $p = 0.5$, $H = 1$ bit, so it always asks first.
