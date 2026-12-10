@@ -20,8 +20,9 @@ def search(pattern: str, path: str = "", where: str = "vm", glob: str = "", max_
         use_pc(where)
         b = lambda s: base64.b64encode(s.encode()).decode()
         d = "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}'))"
-        # agent may predate the winget PATH change, so fall back to winget's Links folder
-        ps = ("$rg = (Get-Command rg -EA 0).Source; if (!$rg) { $rg = \"$env:LOCALAPPDATA\\Microsoft\\WinGet\\Links\\rg.exe\" }; "
+        # agent may predate the winget PATH change, so fall back to winget's Packages folder
+        ps = ("$rg = (Get-Command rg -EA 0).Source; if (!$rg) { $rg = (Get-Item \"$env:LOCALAPPDATA\\Microsoft\\WinGet\\Packages\\BurntSushi.ripgrep*\\*\\rg.exe\" -EA 0 | Select -First 1).FullName }; "
+              "if (!$rg) { 'ripgrep not installed: winget install BurntSushi.ripgrep.MSVC'; exit 0 }; "
               f"$p = {d.format(b(pattern))}; $d = {d.format(b(path))}; if (!$d) {{ $d = $env:USERPROFILE }}; "
               f"$a = @('-n','--no-heading','-S','--max-filesize','5M','--max-columns','300'); "
               + (f"$a += @('-g', {d.format(b(glob))}); " if glob else "")
