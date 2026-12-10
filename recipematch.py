@@ -10,6 +10,9 @@ Recipes with destructive commands only ever match exactly.
 """
 import re
 
+# Off: on real use 1 of 1 fill-in was wrong ("play user favourite songs" searched those words instead of running the
+# favourites recipe); a wrong replay costs 10x a miss. Turn on only with real evidence it picks the right recipe.
+FILL_INS = False
 TAU, MARGIN = 0.75, 0.10  # calibrated by perf/eval_recipes.py (cost: wrong replay 10, miss 1)
 PREFIX = re.compile(r"^(user asked by voice from their glasses |action mode |on this pc |on pc |on my pc |on lenovo )+")
 FILLER = set("please jarvis can you could for me hey the a an now my it its to and then this that in on at of with "
@@ -78,7 +81,7 @@ def find(key: str, recipes: dict, raw: str = ""):
         if not kw:
             continue
         sl = _slot(g, kw)
-        if sl:
+        if sl and FILL_INS:
             new_words = sl[1]
             m = re.search(r"[\W_]+".join(re.escape(w) for w in new_words), raw, re.I) if raw else None
             swapped = _swap(steps, sl[0], m.group(0) if m else " ".join(new_words))
@@ -112,6 +115,8 @@ if __name__ == "__main__":  # self-check
     assert find("unpause the music", R) is None or "unpause" in find("unpause the music", R)[0]
     assert find("close every open app on chrome please", R) is None  # destructive: exact only
     assert find("close window", R) is None
+    assert find("search youtube radiohead full live set and play top result", R) is None  # fill-ins off
+    FILL_INS = True
     f = find("search youtube radiohead full live set and play top result", R,
              raw="search YouTube Radiohead full live set and play top result")
     assert f and f[2] == "fill-in" and "Radiohead full live set" in f[1][0]["command"], f

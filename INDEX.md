@@ -267,12 +267,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L31-39
 - register L42-57
 
-## recipematch.py (119 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
-- _norm L26-27
-- _danger L30-31
-- _slot L34-47: g and k equal except one contiguous span (old in k, new in g)? -> (old
-- _swap L50-63: Replace the old span inside step texts; None if it appears nowhere (th
-- find L66-100: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
+## recipematch.py (124 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
+- _norm L29-30
+- _danger L33-34
+- _slot L37-50: g and k equal except one contiguous span (old in k, new in g)? -> (old
+- _swap L53-66: Replace the old span inside step texts; None if it appears nowhere (th
+- find L69-103: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
