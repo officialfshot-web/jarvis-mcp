@@ -17,7 +17,7 @@ def reverse_engineer(target: str = "", question: str = "", job: str = "", wait: 
         with open(d / f"{job}.log", "w") as log:
             _sp.Popen(["bash", "-c", f'/home/jarvis/.local/bin/claude -p "$P" --allowedTools "mcp__rea" '
                        f'"Read" "Grep" "Glob" "WebFetch" > "{d}/{job}.tmp" && mv "{d}/{job}.tmp" "{d}/{job}.md"'],
-                      env={**env, "P": prompt}, stdout=log, stderr=log, cwd=str(d), start_new_session=True)
+                      env={**env, "P": prompt}, stdout=log, stderr=log, cwd=str(d.parent), start_new_session=True)  # not d: ~/work/rea holds a rea-agents clone that hijacks npx
     rep = d / f"{job}.md"
     end = _t.time() + max(0, min(int(wait), 240))
     while not rep.exists() and _t.time() < end:
