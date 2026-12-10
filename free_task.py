@@ -63,6 +63,51 @@ def yt_intent(goal: str):
     return None
 
 
+_AU_PREFIX = re.compile(r"^(?:the user asked by voice from their glasses:?\s*|(?:please|jarvis|hey|can you|could you|"
+                        r"use powershell to|on (?:my |the |this )?(?:pc|computer|lenovo))[,\s]+)+")
+_AU_WORD = re.compile(r"\b(?:volume|sound|audio|mute|unmute|louder|quieter|speakers?|headphones?|outputs?|soundbar)\b")
+_AU_GENERIC = set("the my a to audio sound output outputs device devices default windows system speaker speakers "
+                  "headphone headphones play playing through on use switch change set make it".split())
+_AU_LEVELS = {"max": 100, "maximum": 100, "full": 100, "half": 50, "low": 20, "quiet": 15}
+
+
+def audio_intent(goal: str):
+    """(audio.ps1 command, arg) for a plain PC volume/mute/output request, else None. YouTube's own player volume
+    and requests that combine several things go elsewhere (the AI is told to use audio.ps1 too)."""
+    g = _AU_PREFIX.sub("", re.sub(r"[.!?]+$", "", goal.strip().lower())).strip()
+    if not _AU_WORD.search(g) or re.search(r"\b(?:youtube|yt|spotify|chrome|discord|game)\b|\band\b", g):
+        return None
+    if re.match(r"^(?:what(?:'s| is| are)?|which|list|show)\b.*\b(?:outputs?|devices?|speakers)\b", g):
+        return "list", ""
+    if re.match(r"^(?:what(?:'s| is)|how loud|check)\b.*\b(?:volume|sound)\b", g):
+        return "get", ""
+    m = re.match(r"^(?:switch|change|set|move|send)\b.*?\b(?:output|audio|sound|speakers?)\s+(?:to|on|through)\s+(.+)$"
+                 r"|^(?:play|use)\s+(?:audio|sound)\s+(?:on|through|from)\s+(.+)$|^use (?:the )?(.+?) (?:speakers?|headphones?|soundbar)$", g)
+    if m:
+        name = next(x for x in m.groups() if x)
+        words = [w for w in name.split() if w not in _AU_GENERIC]
+        return "output", " ".join(words) or name
+    if re.match(r"^unmute\b|^turn (?:the )?(?:sound|volume|audio) (?:back )?on$", g):
+        return "unmute", ""
+    if re.match(r"^(?:mute|silence)\b|^turn (?:the )?(?:sound|volume|audio) off$", g):
+        return "mute", ""
+    if not re.search(r"\b(?:volume|sound|audio|louder|quieter)\b", g):
+        return None
+    n = re.search(r"\b(\d{1,3})\s*(?:%|percent\b)?", g)
+    level = next((v for k, v in _AU_LEVELS.items() if re.search(rf"\b{k}\b", g)), None)
+    if n and re.search(r"\bto\s+\d", g) and int(n.group(1)) <= 100:  # "up to 50" / "down to 10" = a level
+        return "set", n.group(1)
+    if re.search(r"\b(?:up|louder|increase|raise|higher|boost)\b", g):
+        return "up", n.group(1) if n else "10"
+    if re.search(r"\b(?:down|quieter|lower|decrease|reduce|less)\b", g):
+        return "down", n.group(1) if n else "10"
+    if n and int(n.group(1)) <= 100:
+        return "set", n.group(1)
+    if level is not None:
+        return "set", str(level)
+    return None
+
+
 RAW_CMD = re.compile(r"^\s*(?:[&.$]|[a-z]+-[a-z]+\b|(?:ping|ipconfig|dir|ls|cd|echo|cat|winget|git|py|python|"
                      r"npm|node|tasklist|taskkill|whoami|hostname|systeminfo|netstat|nslookup|curl|choco)\b)", re.I)
 OPEN_URL = r"""
@@ -1380,6 +1425,17 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
     def dispatch(goal: str, raw: bool) -> str:
         if raw or RAW_CMD.match(goal):
             return raw_run(goal)
+        au = audio_intent(goal)
+        if au:  # PC volume/mute/output: exact Windows audio API, no model, ~0.5 s (audio.ps1 on the PC)
+            t0 = time.time()
+            ok, out = run_ps(f"& \"$env:USERPROFILE\\jarvis\\audio.ps1\" {au[0]} '{au[1].replace(chr(39), chr(39) * 2)}' 2>&1", 20)
+            lines = [re.sub(r" \(VB-Audio Voicemeeter VAIO\)", "", l).strip() for l in out.strip().splitlines()
+                     if l.strip() and not l.startswith("exit ")]
+            line = ("Outputs (* = current): " + "; ".join(lines) if au[0] == "list" else (lines or ["error: no reply"])[-1])[:400]
+            bad = not ok or line.startswith("error")
+            _log(f"[audio] {time.time() - t0:.1f}s {goal[:80]!r} -> {au} -> {line[:180]!r}")
+            college("job", "local", goal, line, ok=not bad, mode="audio", secs=round(time.time() - t0))
+            return ("failed: " if bad else "") + f"{line} (audio, no AI, {time.time() - t0:.1f}s)"
         yt = yt_intent(goal)
         yt = _route(goal, yt) or yt
         if yt:  # no model call: saves the free quota for real jobs
@@ -1468,6 +1524,22 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
         assert all(f"{p}:" in str(e) for p in ("groq", "qwen", "gemini")) and str(e).count("not set") >= 2, e
     assert RAW_CMD.match("Get-Process | select -first 1") and RAW_CMD.match("ipconfig /all")
     assert not RAW_CMD.match("Open youtube and play the first video")
+    V = "The user asked by voice from their glasses: "
+    for said, want in [
+            (V + "set Windows system volume to 10 percent", ("set", "10")),
+            (V + "use PowerShell to set Windows system volume to 10 percent", ("set", "10")),
+            ("set the volume to 10%", ("set", "10")), ("volume 30", ("set", "30")), ("turn the volume to max", ("set", "100")),
+            (V + "use PowerShell to decrease the Windows system volume more", ("down", "10")),
+            ("turn the volume down 20", ("down", "20")), ("louder", ("up", "10")), ("turn it up", None),
+            ("volume up", ("up", "10")), ("turn the volume down to 15", ("set", "15")), ("mute", ("mute", "")), ("mute the sound", ("mute", "")),
+            ("unmute", ("unmute", "")), ("turn the sound back on", ("unmute", "")),
+            ("what audio outputs are there", ("list", "")), ("which speakers are working", ("list", "")),
+            ("what's the volume", ("get", "")),
+            ("switch audio output to the soundbar", ("output", "soundbar")),
+            ("use the edifier speakers", ("output", "edifier")), ("play sound through the samsung soundbar", ("output", "samsung soundbar")),
+            (V + "change windows audio output device and set volume low", None),  # two things: the AI, told to use audio.ps1
+            ("volume 30 on youtube", None), ("pause the music", None), ("open spotify", None)]:
+        assert audio_intent(said) == want, (said, audio_intent(said), want)
     assert yt_intent("Play lofi jazz on YouTube.") == ("search", "lofi jazz")
     assert yt_intent("pause youtube") == ("pause", "") and yt_intent("volume 30") == ("volume", "30")
     assert yt_intent("next video") == ("next", "") and yt_intent("play my youtube") == ("play_home", "")
