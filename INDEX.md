@@ -333,7 +333,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - rpc L19-35
 - status L72-79
 
-## tasks.py (223 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+## tasks.py (278 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
 - connect L27-32
 - _event L35-37
 - _row L40-42
@@ -349,6 +349,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - push_card L168-178: Phone push with Approve/Decline buttons; they open the HUD (behind its
 - _line L181-182
 - register L185-223: MCP tools; called from server.py like free_task.register.
+- _classify L226-241: {idx: 'needs_you'|'can_wait'} for items rules could not place: local O
+- brief L244-269: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11

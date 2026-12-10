@@ -221,3 +221,58 @@ def register(mcp):
             if c["status"] != "pending":
                 return f"card #{cid} {c['status']}"
             await asyncio.sleep(2)
+
+
+def _classify(items):
+    """{idx: 'needs_you'|'can_wait'} for items rules could not place: local Ollama first, free models second."""
+    import autonomy
+    import free_task as ft
+    sys_ = ('Sort a home-lab owner\'s open items for this morning. Reply only JSON {"needs_you": [indexes], '
+            '"can_wait": [indexes]}. needs_you = must be handled today.')
+    user = "\n".join(f"{i}: {x}" for i, x in enumerate(items))
+    for call in (lambda: ft._ollama([{"role": "system", "content": sys_}, {"role": "user", "content": user}], 120)[0],
+                 lambda: autonomy.ask(sys_, user)):
+        try:
+            r = call()
+            d = r if isinstance(r, dict) else ft._json(r if isinstance(r, str) else r[0])
+            return {int(i): "needs_you" for i in d.get("needs_you", []) if str(i).isdigit()}
+        except Exception:
+            continue
+    return {}
+
+
+def brief(con=None, now=None):
+    """Morning brief text: 'Needs you' / 'Can wait', rules first, then models for the unclear ones."""
+    import autonomy
+    con, now = con or connect(), now or time.time()
+    need, wait, unsure = [], [], []
+    for c in cards_pending(con):
+        need.append(f"Card: {c['action']} - {c['why'] or ''}"[:100])
+    try:
+        fails = json.loads(Path("/var/lib/jarvis-alerts/state.json").read_text()).get("fails", {})
+    except Exception:
+        fails = {}
+    need += [f"Lab: {h} down" for h, n in fails.items() if n >= 2]
+    for t in task_list(con):
+        line = f"{t['title'][:70]} [{t['state']}]"
+        if t["state"] == "needs_you" or (t["deadline"] and t["deadline"] - now < 86400):
+            need.append(line)
+        elif t["state"] == "parked" or t["deadline"]:
+            wait.append(line)
+        else:
+            unsure.append(line)
+    verdict = _classify(unsure) if unsure else {}
+    for i, line in enumerate(unsure):
+        (need if verdict.get(i) == "needs_you" else wait).append(line)
+    extra = [l for l in autonomy.digest().splitlines() if not l.startswith(("Lab:", "- ["))]
+    return "\n".join([f"NEEDS YOU ({len(need)})", *("- " + x for x in need[:8]),
+                      f"CAN WAIT ({len(wait)})", *("- " + x for x in wait[:6]), *extra[:6]])
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["brief"]:
+        import alerts
+        text = brief()
+        alerts.push("Morning brief", text[:3500], "default", "sunrise")
+        print(text.splitlines()[0])
