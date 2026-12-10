@@ -1001,18 +1001,20 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         before = m.group(1).strip() if m else front()
         m = re.search(r"UIA:(.*)", out)
         els = json.loads(m.group(1)) if m else []
-        if els:
+        lst = "\n".join(f"{i}: {' '.join(e[0].split())}" for i, e in enumerate(els))  # names can hold line breaks
+        # qwen first: the planner's model (gpt-oss) has only 8k tokens/min on Groq's free tier, a pick costs ~0.5-3k
+        for prov in ("qwen", "groq") if els else ():
             try:
-                lst = "\n".join(f"{i}: {e[0]}" for i, e in enumerate(els))
-                txt, _, tok = _groq([{"role": "user", "content": f"UI elements on screen:\n{lst}\n\nWhich one is: {what}? "
-                                      "Reply ONLY JSON {\"i\": <index, or -1 if none clearly fits>}"}], 10, True, 200, 0.0)
-                _count("groq", tokens=tok)
+                txt, _, tok = PROVIDERS[prov]([{"role": "user", "content": f"UI elements on screen:\n{lst}\n\nWhich one is: {what}? "
+                                               "Reply ONLY JSON {\"i\": <index, or -1 if none clearly fits>}"}], 10, True, 300, 0.0)
+                _count(prov, tokens=tok)
                 i = int(_json(txt).get("i", -1))
                 if 0 <= i < len(els):
                     res = f"x={els[i][1]} y={els[i][2]}"
-                    _log(f"[uia-locate] {what[:50]!r} -> {els[i][0]!r} {res} ({len(els)} controls, {time.time() - t0:.1f}s)")
+                    _log(f"[uia-locate] {what[:50]!r} -> {els[i][0]!r} {res} via {prov} ({len(els)} controls, {time.time() - t0:.1f}s)")
+                break
             except Exception as e:
-                _log(f"[uia-locate] {what[:50]!r} failed: {str(e)[:100]}")
+                _log(f"[uia-locate] {what[:50]!r} {prov} failed: {str(e)[:100]}")
         if not res:  # no named control fits (games, canvases, images): vision
             _log(f"[uia-locate] {what[:50]!r} -> vision ({len(els)} controls)")
             r = pc("/screenshot", {"width": 1280}, timeout=20)
@@ -1033,7 +1035,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         if not m2:
             return False, f"locate could not check the screen: {_trim(out, 150)}"
         d = json.loads(m2.group(1))
-        if d["t"] != before:
+        if d["t"] != before and d["t"] and before:  # '' = no window had focus: can't tell, the click re-checks anyway
             return False, f"window changed while locating ({before!r} -> {d['t']!r}); locate again\nfront window: {d['t']}"
         SEEN.update(x=x, y=y, title=d["t"], fp=d["f"], what=what)
         m3 = re.search(r"FRONT:.*", out)
