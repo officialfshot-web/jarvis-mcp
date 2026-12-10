@@ -50,13 +50,13 @@ def authorized(req: Request) -> bool:
         return False
 
 
-def mcp_tool(name: str, args: dict) -> str:
+def mcp_tool(name: str, args: dict, timeout: int = 60) -> str:
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
     req = urllib.request.Request(
         "http://127.0.0.1:8765/mcp", data=json.dumps(body).encode(), method="POST",
         headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json",
                  "Accept": "application/json, text/event-stream"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         res = json.loads(r.read())["result"]
     return "\n".join(c.get("text", "") for c in res.get("content", []))
 

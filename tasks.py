@@ -3,6 +3,7 @@ transaction; the HUD streams events from /feed. Pure Python, no AI calls."""
 import json
 import math
 import random
+import re
 import sqlite3
 import time
 from datetime import datetime
@@ -307,6 +308,53 @@ def score_lines(now, days=7):
             f"Auto-approve errors (undone/approved, target 0): {undos}/{auto}"]
 
 
+RISKY = re.compile(r"\b(pay|payment|buy|purchase|order|delete|remove|wipe|erase|format|send|email|text|message|"
+                   r"post|password|firewall|security|uninstall)\b", re.I)
+STALE = 1800  # s: a task still 'working' this long after the worker took it is marked failed
+
+
+def pick(con, now=None):
+    """Top-P 'new' task the worker may run, or None. Type 'manual' is the owner's own work."""
+    now = now or time.time()
+    for t in task_list(con, "working", now):
+        if now - t["updated"] > STALE:
+            task_update(con, t["id"], "failed", "worker: no result within 30 min")
+        else:
+            return None  # one job at a time
+    return next((t for t in task_list(con, "new", now) if t["type"] != "manual"), None)
+
+
+def work(con=None, run=None):
+    """One worker round: gate the top task, run it on the PC with free_task, record the outcome. One-line status."""
+    con = con or connect()
+    t = pick(con)
+    if not t:
+        return "nothing to do"
+    hit = RISKY.search(t["title"])
+    _, ok, reason = approve(con, "run_task", t["title"], "high" if hit else "low", not hit, t["id"])
+    if not ok:
+        task_update(con, t["id"], "parked", f"Jarvis declined to run it ({reason}"
+                    + (f", '{hit.group(0)}'" if hit else "") + "). Do it yourself or reword it.")
+        return f"#{t['id']} parked"
+    if run is None:
+        import socket
+        try:
+            socket.create_connection(("127.0.0.1", 8766), 5).close()
+        except OSError:
+            return "PC offline: waiting"
+        import hud
+        run = lambda goal: hud.mcp_tool("free_task", {"goal": goal}, timeout=1000)
+    task_update(con, t["id"], "working")
+    try:
+        line = run(t["title"])
+    except Exception as e:
+        line = f"failure: {type(e).__name__}: {str(e)[:150]}"
+    ok = line.startswith("success")
+    tier_result(con, "free", ok)
+    task_update(con, t["id"], "done" if ok else "failed", line[:500])
+    return f"#{t['id']} {'done' if ok else 'failed'}"
+
+
 def selftest():
     """Problems found (empty = OK): DB integrity, the decision math on a temp DB, and a consistent backup copy."""
     bad = []
@@ -333,6 +381,13 @@ def selftest():
             tier_result(t, "free", True)
         assert tier_order(t, rng=random.Random(1))[0] == "free", "Thompson picker"
         assert abs(w(time.time() - HALF_LIFE * 86400) - 0.5) < 1e-6, "decay"
+        u = connect(":memory:")
+        r = task_add(u, "delete old files")
+        ok = task_add(u, "check disk space")
+        task_add(u, "my own errand", type="manual")
+        assert work(u, run=lambda g: "x") == f"#{r} parked", "risky gate"
+        assert work(u, run=lambda g: "success: 40 GB free") == f"#{ok} done", "worker run"
+        assert work(u, run=lambda g: "x") == "nothing to do", "manual skipped"
     except AssertionError as e:
         bad.append(f"tasks unit test failed: {e}")
     (DB.parent / "backup").mkdir(exist_ok=True)
@@ -349,5 +404,7 @@ if __name__ == "__main__":
         text = brief()
         alerts.push("Morning brief", text[:3500], "default", "sunrise")
         print(text.splitlines()[0])
+    elif sys.argv[1:] == ["work"]:
+        print(work())
     elif sys.argv[1:] == ["selftest"]:
         print("\n".join(selftest()) or "tasks selftest OK")
