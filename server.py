@@ -616,7 +616,7 @@ def glasses_status() -> str:
         seen = {}
     if FRAME.exists():
         seen.setdefault("frame", int(FRAME.stat().st_mtime))
-    last = max(seen.values(), default=0)
+    last = max((v for v in seen.values() if isinstance(v, int)), default=0)  # "app" holds the build string
     state = "CONNECTED" if last and time.time() - last < 300 else "not connected"
     lines = [f"Glasses: {state}, last contact {_ago(last)} ("
              + ", ".join(f"{k} {_ago(seen.get(k))}" for k in ("chat", "look", "frame", "gesture", "lab")) + ")"]
