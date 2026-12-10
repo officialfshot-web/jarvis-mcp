@@ -9,6 +9,7 @@ it, ~40 s). The matcher abstains unless the goal is clearly the same job:
 Recipes with destructive commands only ever match exactly.
 """
 import json
+import random
 import re
 import time
 from pathlib import Path
@@ -184,6 +185,34 @@ def verdict(hit, recipes, stats, now=None):
     return "replay" if p_right(hit[2], stats, now) > GO else "shadow"
 
 
+# ---- Wait tuner: shortest wait that still works, chosen by Thompson sampling on expected time ----
+RECOVERABLE = {"locate", "focus", "click"}  # a failed attempt of these does nothing, so it can safely be retried
+RUNGS = (1.0, 0.75, 0.5, 0.25)  # fractions of the recipe's original wait
+RETRY_COST = 1.0  # s: one failed locate/focus/click attempt before waiting the rest
+
+
+def _rung(w0, f):
+    return max(0.2, round(w0 * f, 1))
+
+
+def pick_wait(stats, slot, w0, now=None, rng=random):
+    """Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1, f+1) and costs
+    v + (1-p) * (w0 - v + RETRY_COST) in expectation (too short = one cheap retry after the rest); the full wait
+    always works. Lowest draw wins, so untried rungs get explored and proven ones get used."""
+    best, best_t = w0, w0
+    for f in RUNGS[1:]:
+        v = _rung(w0, f)
+        s, fl = _decayed(stats.get("wait", {}).get(f"{slot}@{v}"), now or time.time())
+        t = v + (1 - rng.betavariate(s + 1, fl + 1)) * (w0 - v + RETRY_COST)
+        if t < best_t:
+            best, best_t = v, t
+    return best
+
+
+def record_wait(stats, slot, v, ok, now=None, path=None):
+    record(stats, "wait", f"{slot}@{v}", ok, now, path)
+
+
 def same_steps(a, b) -> bool:
     """Would replaying a have done what the AI did (b)? Strict: any doubt counts as a disagreement."""
     key = lambda st: (st.get("type"), *(str(st.get(f, "")).strip().lower() for f in (*SLOT_FIELDS, "keys")))
@@ -235,4 +264,12 @@ if __name__ == "__main__":  # self-check
     assert verdict(("open discord", [], "paraphrase"), R2, {}) == "replay", "paraphrases work with no history"
     assert abs(_decayed({"s": 1, "f": 0, "t": 0}, HALF_LIFE)[0] - 0.5) < 1e-9, "half-life"
     assert same_steps([{"type": "key", "keys": "Ctrl+W"}], [{"type": "key", "keys": "ctrl+w "}])
+    rng, sw, total = random.Random(7), {}, 0.0  # a step that really needs 1.2 s after an original 4 s wait
+    for i in range(200):
+        v = pick_wait(sw, "r#0", 4.0, rng=rng)
+        ok = v >= 1.2
+        record_wait(sw, "r#0", v, ok, path=P)
+        total += v + (0 if ok else 4.0 - v + RETRY_COST) if i >= 150 else 0
+    assert total / 50 < 2.6, f"tuner should settle near 2 s, got {total / 50:.2f}"
+    assert pick_wait({}, "x", 0.2) >= 0.2
     print("recipematch self-check ok")

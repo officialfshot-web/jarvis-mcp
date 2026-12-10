@@ -1256,11 +1256,29 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         key, done_steps, guard = _rkey(goal), [], Progress()
         outcomes, refused = [], 0  # every action step's ok, for _proof
 
-        def _replay(saved: list) -> bool:
-            for st in saved:
+        def _replay(saved: list, name: str = "") -> bool:
+            stats, i = recipematch.load_stats(), 0
+            while i < len(saved):
+                st = saved[i]
                 if kill.exists() or CANCEL.is_set():
                     return False
-                ok_r, _ = ps_heal(st.get("command", ""), 60) if st.get("type") == "ps" else ui(st)
+                nxt = saved[i + 1] if i + 1 < len(saved) else {}
+                if name and st.get("type") == "wait" and nxt.get("type") in recipematch.RECOVERABLE:
+                    w0, slot = max(0.0, min(10.0, float(st.get("seconds", 2)))), f"{name}#{i}"
+                    v = recipematch.pick_wait(stats, slot, w0)  # tuned wait; too short costs one retry
+                    time.sleep(v)
+                    ok_r, _ = ui(nxt)
+                    if not ok_r and v < w0:
+                        time.sleep(w0 - v)
+                        ok_r, _ = ui(nxt)
+                        if ok_r:
+                            recipematch.record_wait(stats, slot, v, False)
+                    elif ok_r:
+                        recipematch.record_wait(stats, slot, v, True)
+                    i += 2
+                else:
+                    ok_r, _ = ps_heal(st.get("command", ""), 60) if st.get("type") == "ps" else ui(st)
+                    i += 1
                 if not ok_r:
                     return False
             return True
@@ -1282,7 +1300,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         if hit:
             cached = hit[1]
             how = "" if hit[2] == "exact" else f", {hit[2]} of {hit[0][:60]!r}"
-            ok_r = _replay(cached)
+            ok_r = _replay(cached, hit[0])
             if ok_r or hit[2] == "exact":  # a near match failing says nothing about the saved recipe itself
                 recipematch.record(stats, "recipe", hit[0], ok_r)
             if hit[2] != "exact":
