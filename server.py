@@ -555,6 +555,33 @@ def _ago(ts) -> str:
     return f"{s}s ago" if s < 90 else f"{s // 60}m ago" if s < 5400 else f"{s // 3600}h ago" if s < 129600 else f"{s // 86400}d ago"
 
 
+GLASSES_REPO = Path("/home/jarvis/work/jarvis-glasses")  # clone of github officialfshot-web/jarvis-glasses (iOS app)
+
+
+def _glasses_repo() -> str:
+    """The glasses app's GitHub state: newest commit on main and the other branches (fetched at most every 10 min)."""
+    if not (GLASSES_REPO / ".git").exists():
+        return "Glasses app repo: not cloned (git clone git@github.com:officialfshot-web/jarvis-glasses.git)"
+    git = lambda *a: subprocess.run(["git", "-C", str(GLASSES_REPO), *a], capture_output=True, text=True, timeout=20).stdout.strip()
+    head = GLASSES_REPO / ".git" / "FETCH_HEAD"
+    if not head.exists() or time.time() - head.stat().st_mtime > 600:
+        try:
+            subprocess.run(["git", "-C", str(GLASSES_REPO), "fetch", "-q", "--prune"], capture_output=True, timeout=20)
+        except Exception:
+            pass  # offline: report what the last fetch saw
+    h, ct, subj = (git("log", "-1", "origin/main", "--format=%h%x00%ct%x00%s").split("\x00") + ["", "0", ""])[:3]
+    br = []
+    for b in git("for-each-ref", "refs/remotes/origin", "--format=%(refname:short)").splitlines():
+        if b in ("origin/main", "origin/HEAD", "origin"):
+            continue
+        ahead = git("rev-list", "--count", f"origin/main..{b}")
+        br.append(f"{b[7:]} ({'merged' if ahead == '0' else ahead + ' commits not on main'})")
+    fetched = _ago(head.stat().st_mtime) if head.exists() else "never"
+    return (f"Glasses app (iOS, github jarvis-glasses): main {h} '{subj[:70]}' {_ago(int(ct or 0))}"
+            + (f"; branches: {', '.join(br)}" if br else "") + f"; checked {fetched}. "
+            "Built from Xcode on a Mac with a free Apple ID, so an install stops opening 7 days after it was built")
+
+
 @mcp.tool()
 def glasses_status() -> str:
     """Meta glasses: is the app talking to Jarvis, what it last did, vision models, memory, voice jobs."""
@@ -576,6 +603,10 @@ def glasses_status() -> str:
         vic = "DOWN"
     lines.append(f"Glasses vision: plugin {'loaded' if PLUGIN_MODS.get('glasses_vision') else 'NOT loaded'}, "
                  f"Victus models {vic}; key {'set' if GLASSES else 'MISSING'}")
+    try:
+        lines.append(_glasses_repo())
+    except Exception as e:
+        lines.append(f"Glasses app repo: unavailable ({e})")
     lines.append(f"Glasses memory: {len(_memory())} saved facts, {len(_memory(GLASSES_PENDING))} waiting for approval in the HUD")
     try:
         log_f = Path("/home/jarvis/jarvis/logs/free_task.log")
