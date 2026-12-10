@@ -845,10 +845,17 @@ def _route(goal: str, yt):
     return None
 
 
-def _recipe_get(key: str, raw: str = ""):
+def _recipes() -> dict:
+    try:
+        return json.loads(PC_RECIPES.read_text())
+    except Exception:
+        return {}
+
+
+def _recipe_get(key: str, raw: str = "", fill_ins=None):
     """-> (matched key, steps, how) via recipematch (exact / paraphrase / fill-in, abstains when unsure), else None."""
     try:
-        return recipematch.find(key, json.loads(PC_RECIPES.read_text()), raw=raw)
+        return recipematch.find(key, _recipes(), raw=raw, fill_ins=fill_ins)
     except Exception:
         return None
 
@@ -861,6 +868,7 @@ def _recipe_put(key: str, steps: list) -> None:
     d[key] = steps
     PC_RECIPES.parent.mkdir(parents=True, exist_ok=True)
     PC_RECIPES.write_text(json.dumps(d, indent=1))
+    recipematch.forget(recipematch.load_stats(), key)
 
 
 LEARNED = Path("/home/jarvis/work/data/learned_rules.md")
@@ -1257,18 +1265,31 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                     return False
             return True
 
-        hit = None if "fresh" in goal.lower() else _recipe_get(key, goal)
-        cached = hit[1] if hit else None
-        if cached and any(st.get("type") == "click" and st.get("at") != "located" for st in cached):
+        fresh = "fresh" in goal.lower()
+        hit = None if fresh else (_recipe_get(key, goal) or _recipe_get(key, goal, fill_ins=True))
+        if hit and any(st.get("type") == "click" and st.get("at") != "located" for st in hit[1]):
             _recipe_drop(hit[0])  # old recipe with fixed-coordinate clicks
-            cached = None
-        if cached:
+            hit = None
+        stats, shadow = recipematch.load_stats(), None
+        if hit:  # Bayes: replay only when P(right recipe) * P(it works) clears the bar (recipematch.verdict)
+            v = recipematch.verdict(hit, _recipes(), stats)
+            if v == "retire":
+                _recipe_drop(hit[0])
+                _log(f"[{tid}] recipe retired (P(works) < {recipematch.RETIRE}): {hit[0][:60]!r}")
+                hit = None
+            elif v == "shadow":  # not trusted yet: the AI plans, and its steps grade this guess afterwards
+                shadow, hit = hit, None
+        if hit:
+            cached = hit[1]
             how = "" if hit[2] == "exact" else f", {hit[2]} of {hit[0][:60]!r}"
-            if _replay(cached):
+            ok_r = _replay(cached)
+            if ok_r or hit[2] == "exact":  # a near match failing says nothing about the saved recipe itself
+                recipematch.record(stats, "recipe", hit[0], ok_r)
+            if hit[2] != "exact":
+                recipematch.record(stats, "how", hit[2], ok_r)
+            if ok_r:
                 _log(f"[{tid}] recipe replayed ({len(cached)} steps, 0 tokens{how})")
                 return True, f"recipe replayed ({len(cached)} steps, 0 tokens{how})"
-            if hit[2] == "exact":  # a near match failing says nothing about the saved recipe itself
-                _recipe_drop(hit[0])
             _log(f"[{tid}] recipe replay failed{how}, using AI")
         while True:
             left = ACTION_SECONDS - (time.time() - t0)
@@ -1301,7 +1322,11 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                                        "check its output, or send done with ok=false.")
                         break
                     if ok_d and done_steps:
-                        _recipe_put(key, _recipe_steps(done_steps, goal))
+                        new = _recipe_steps(done_steps, goal)
+                        if shadow:  # would the untrusted guess have done the same? that is its evidence
+                            recipematch.record(recipematch.load_stats(), "how", shadow[2],
+                                               recipematch.same_steps(shadow[1], new))
+                        _recipe_put(key, new)
                     return ok_d, str(step.get("summary", "done")).strip()
                 if steps_run >= MAX_STEPS:
                     return False, f"hit the {MAX_STEPS}-step limit"

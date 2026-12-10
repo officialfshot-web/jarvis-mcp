@@ -8,7 +8,10 @@ it, ~40 s). The matcher abstains unless the goal is clearly the same job:
      ("search youtube radiohead live" replays the "khruangbin live" recipe with the new name).
 Recipes with destructive commands only ever match exactly.
 """
+import json
 import re
+import time
+from pathlib import Path
 
 # Off: on real use 1 of 1 fill-in was wrong ("play user favourite songs" searched those words instead of running the
 # favourites recipe); a wrong replay costs 10x a miss. Turn on only with real evidence it picks the right recipe.
@@ -66,8 +69,9 @@ def _swap(steps: list, old: list, new_text: str):
     return out if hit else None
 
 
-def find(key: str, recipes: dict, raw: str = ""):
+def find(key: str, recipes: dict, raw: str = "", fill_ins=None):
     """-> (matched key, steps to run, how) or None. how = 'exact' | 'paraphrase' | 'fill-in'."""
+    fill_ins = FILL_INS if fill_ins is None else fill_ins
     if key in recipes:
         return key, recipes[key], "exact"
     g = _norm(key)
@@ -81,7 +85,7 @@ def find(key: str, recipes: dict, raw: str = ""):
         if not kw:
             continue
         sl = _slot(g, kw)
-        if sl and FILL_INS:
+        if sl and fill_ins:
             new_words = sl[1]
             m = re.search(r"[\W_]+".join(re.escape(w) for w in new_words), raw, re.I) if raw else None
             swapped = _swap(steps, sl[0], m.group(0) if m else " ".join(new_words))
@@ -103,6 +107,89 @@ def find(key: str, recipes: dict, raw: str = ""):
     return None
 
 
+# ---- Bayes layer: is this replay likely to work? (pure math, no AI) ----
+STATS = Path("/home/jarvis/work/data/pc_recipe_stats.json")
+HALF_LIFE = 14 * 86400  # s: evidence this old counts half
+GO = 10 / 11  # replay a near match only if P(right recipe) beats this: a wrong replay costs 10x a miss (see TAU)
+RETIRE = 0.25  # P(works) below this: a failed replay (~1 s, then the AI) no longer pays; exact ones are dropped
+POOL, SIM_MIN = 5.0, 0.3  # similar recipes lend at most 5 pseudo-counts, only if word overlap >= 0.3
+# paraphrase: TAU was calibrated to clear GO (3 wrong ones switch them off); fill-in: 1 of 1 went wrong (~20 agreements on)
+HOW_PRIOR = {"paraphrase": (20.0, 1.0), "fill-in": (1.0, 2.0)}
+
+
+def load_stats(path=None):
+    try:
+        return json.loads((path or STATS).read_text())
+    except (OSError, ValueError):
+        return {"recipe": {}, "how": {}}
+
+
+def _decayed(c, now):
+    if not c:
+        return 0.0, 0.0
+    f = 0.5 ** (max(0.0, now - c["t"]) / HALF_LIFE)
+    return c["s"] * f, c["f"] * f
+
+
+def record(stats, kind, name, ok, now=None, path=None):
+    """Add one outcome (kind 'recipe' or 'how') with time decay, and save."""
+    now = now or time.time()
+    s, f = _decayed(stats.setdefault(kind, {}).get(name), now)
+    stats[kind][name] = {"s": s + bool(ok), "f": f + (not ok), "t": now}
+    p = path or STATS
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(stats))
+    tmp.replace(p)
+
+
+def forget(stats, name, path=None):
+    """New steps were saved under this key: their history starts with the AI's success."""
+    stats.setdefault("recipe", {}).pop(name, None)
+    record(stats, "recipe", name, True, path=path)
+
+
+def sim(a: str, b: str) -> float:
+    x, y = set(_norm(a)), set(_norm(b))
+    return len(x & y) / len(x | y) if x and y else 0.0
+
+
+def p_works(name, recipes, stats, now=None):
+    """Posterior mean P(recipe works): Beta(1, 1) + evidence from similar recipes (scaled to <= POOL) + its own."""
+    now = now or time.time()
+    ps = pf = 0.0
+    for k in recipes:
+        if k != name:
+            w = sim(name, k)
+            if w >= SIM_MIN:
+                s, f = _decayed(stats.get("recipe", {}).get(k), now)
+                ps, pf = ps + w * s, pf + w * f
+    scale = min(1.0, POOL / (ps + pf)) if ps + pf else 0.0
+    s, f = _decayed(stats.get("recipe", {}).get(name), now)
+    return (1 + scale * ps + s) / (2 + scale * (ps + pf) + s + f)
+
+
+def p_right(how, stats, now=None):
+    """Posterior mean P(a near match of this kind picked the right recipe)."""
+    if how == "exact":
+        return 1.0
+    a, b = HOW_PRIOR.get(how, (1.0, 1.0))
+    s, f = _decayed(stats.get("how", {}).get(how), now or time.time())
+    return (a + s) / (a + b + s + f)
+
+
+def verdict(hit, recipes, stats, now=None):
+    """'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the AI plan; compare afterwards)."""
+    if p_works(hit[0], recipes, stats, now) < RETIRE:
+        return "retire" if hit[2] == "exact" else "shadow"
+    return "replay" if p_right(hit[2], stats, now) > GO else "shadow"
+
+
+def same_steps(a, b) -> bool:
+    """Would replaying a have done what the AI did (b)? Strict: any doubt counts as a disagreement."""
+    key = lambda st: (st.get("type"), *(str(st.get(f, "")).strip().lower() for f in (*SLOT_FIELDS, "keys")))
+    return [key(x) for x in a if isinstance(x, dict)] == [key(x) for x in b if isinstance(x, dict)]
+
+
 if __name__ == "__main__":  # self-check
     R = {"user asked by voice from their glasses pause music": [{"type": "ps", "command": "yt_pause.ps1"}],
          "user asked by voice from their glasses unpause my music on youtube music on chrome": [{"type": "ps", "command": "yt_resume.ps1"}],
@@ -121,4 +208,31 @@ if __name__ == "__main__":  # self-check
              raw="search YouTube Radiohead full live set and play top result")
     assert f and f[2] == "fill-in" and "Radiohead full live set" in f[1][0]["command"], f
     assert find("search youtube khruangbin full live set and pause top result", R) is None  # action word differs
+    import tempfile
+    P = Path(tempfile.mkdtemp()) / "s.json"
+    st = load_stats(P)
+    R2 = {"open spotify": [], "open discord": [], "open steam": []}
+    for _ in range(6):
+        record(st, "recipe", "open spotify", True, path=P)
+        record(st, "recipe", "open discord", True, path=P)
+    assert p_works("open steam", R2, st) > 0.8, "similar recipes lend evidence"
+    assert p_works("open steam", {"open steam": []}, st) == 0.5, "no neighbours: uniform prior"
+    record(st, "recipe", "close tab", False, path=P)
+    assert verdict(("close tab", [], "exact"), {}, st) == "replay", "one failure does not retire"
+    for _ in range(3):
+        record(st, "recipe", "close tab", False, path=P)
+    assert verdict(("close tab", [], "exact"), {}, st) == "retire", "repeated failures retire"
+    for _ in range(14):
+        record(st, "recipe", "open spotify", True, path=P)
+    hit = ("open spotify", [], "fill-in")  # the saved recipe a fill-in would replay for "open steam"
+    assert verdict(hit, R2, st) == "shadow", "fill-ins start untrusted"
+    for _ in range(40):
+        record(st, "how", "fill-in", True, path=P)
+    assert verdict(hit, R2, st) == "replay", "proven fill-ins switch on"
+    for _ in range(3):
+        record(st, "how", "fill-in", False, path=P)
+    assert verdict(hit, R2, st) == "shadow", "a few wrong guesses switch them off again"
+    assert verdict(("open discord", [], "paraphrase"), R2, {}) == "replay", "paraphrases work with no history"
+    assert abs(_decayed({"s": 1, "f": 0, "t": 0}, HALF_LIFE)[0] - 0.5) < 1e-9, "half-life"
+    assert same_steps([{"type": "key", "keys": "Ctrl+W"}], [{"type": "key", "keys": "ctrl+w "}])
     print("recipematch self-check ok")

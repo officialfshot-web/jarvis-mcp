@@ -41,7 +41,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L471-526
 - start L529-530
 
-## free_task.py (1602 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1627 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
 - _proof L74-81: Why a claimed success is NOT backed by the job's own steps ('' = backe
 - audio_intent L84-118: (audio.ps1 command, arg) for a plain PC volume/mute/output request, el
@@ -87,13 +87,14 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _mode_model L802-809
 - _route_check L812-825: Router claimed a goal the regex/recipes did not: one tiny free-model y
 - _route L828-845: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
-- _recipe_get L848-853: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
-- _recipe_put L856-863
-- _recipe_steps L874-888: Steps to save as a recipe. A click keeps no coordinates: on replay it 
-- _recipe_drop L891-897
-- _learned L900-905
-- _learn L908-923: After a failed job, a free model writes one short general lesson (max 
-- register L926-1523: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- _recipes L848-852
+- _recipe_get L855-860: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
+- _recipe_put L863-871
+- _recipe_steps L882-896: Steps to save as a recipe. A click keeps no coordinates: on replay it 
+- _recipe_drop L899-905
+- _learned L908-913
+- _learn L916-931: After a failed job, a free model writes one short general lesson (max 
+- register L934-1548: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50
@@ -272,12 +273,21 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L31-39
 - register L42-57
 
-## recipematch.py (124 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
-- _norm L29-30
-- _danger L33-34
-- _slot L37-50: g and k equal except one contiguous span (old in k, new in g)? -> (old
-- _swap L53-66: Replace the old span inside step texts; None if it appears nowhere (th
-- find L69-103: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
+## recipematch.py (238 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
+- _norm L32-33
+- _danger L36-37
+- _slot L40-53: g and k equal except one contiguous span (old in k, new in g)? -> (old
+- _swap L56-69: Replace the old span inside step texts; None if it appears nowhere (th
+- find L72-107: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
+- load_stats L120-124
+- _decayed L127-131
+- record L134-142: Add one outcome (kind 'recipe' or 'how') with time decay, and save.
+- forget L145-148: New steps were saved under this key: their history starts with the AI'
+- sim L151-153
+- p_works L156-168: Posterior mean P(recipe works): Beta(1, 1) + evidence from similar rec
+- p_right L171-177: Posterior mean P(a near match of this kind picked the right recipe).
+- verdict L180-184: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
+- same_steps L187-190: Would replaying a have done what the AI did (b)? Strict: any doubt cou
 
 ## selftest.py (26 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
