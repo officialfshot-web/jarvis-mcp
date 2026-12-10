@@ -359,8 +359,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/scan_site.py (31 lines) - 
 - scan_site L2-31: Scan a website for tracking - OFFLINE, uses NO AI tokens. Loads URL in
 
-## tools/search.py (38 lines) - 
-- search L2-38: Search file contents for a regex. where="vm" uses grep on the Jarvis V
+## tools/search.py (48 lines) - 
+- search L2-48: Search file contents for a regex. where="vm" uses grep on the Jarvis V
 
 ## tools/type_into.py (7 lines) - 
 - type_into L2-6: Focus an app on the Lenovo, verify it is in front, paste text via the 
