@@ -14,7 +14,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (653 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+## autonomy.py (660 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
 - load L42-46
 - push L51-59
 - embed L62-74: Unit-length nomic-embed-text vector from the VM's Ollama, or None when
@@ -31,19 +31,19 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - page_text L197-202
 - condition L205-214: True/False for app_opened/screen_has/lab, None when it could not be ch
 - fires L217-251: Why rule r fires now, else None. Watch triggers fire on the change (fa
-- digest L254-288
-- ask L291-295: One small JSON reply from the free models (same provider rotation and 
-- judge L304-310
-- score L313-326: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
-- scorecard L329-357: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
-- shadow L360-365
-- readiness L368-392: How close each job is to running without free models: local share, plu
-- act L395-441
-- check_rule L455-472: Validated copy of a model-written rule, or raise ValueError.
-- watch L475-506
-- tick L509-519
-- loop L522-558
-- start L561-562
+- digest L254-295
+- ask L298-302: One small JSON reply from the free models (same provider rotation and 
+- judge L311-317
+- score L320-333: The five numbers for jobs/taps between t0 and t1 (epoch seconds).
+- scorecard L336-364: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
+- shadow L367-372
+- readiness L375-399: How close each job is to running without free models: local share, plu
+- act L402-448
+- check_rule L462-479: Validated copy of a model-written rule, or raise ValueError.
+- watch L482-513
+- tick L516-526
+- loop L529-565
+- start L568-569
 
 ## free_task.py (1684 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.

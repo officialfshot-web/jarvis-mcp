@@ -206,6 +206,8 @@ flowchart TB
 | **Its own approvals** | `ask_approval` answers instantly: approved, unless it's a payment, purchase, message or email (always declined), or an action type that had to be undone in the last 14 days. |
 | **The worker** | Takes the highest-priority task, runs it on the PC with free models or a saved recipe, records the result, and moves on. Tasks typed `manual` stay yours. |
 | **Morning brief** | One push a day: what needs you, what can wait, and what Jarvis declined. Rules sort what they can, and a local model sorts the rest. |
+| **Ollama last turn** | If the cloud free models are slow or down, the local Ollama model on the VM always gets a final planning try (its own 60 s window), so a slow provider can't fail the whole job. |
+| **Daily doctor** | Every failed job (except ones you stopped) goes into a queue. Once a day a scheduled Claude Code session (on the owner's Claude plan, not an API key, and outside Jarvis's runtime) reads the traces, finds root causes and fixes them: it saves a working recipe with `free_task.py teach`, or fixes the code and ships it through `deploy.sh`. Its report shows up in the morning brief. |
 | **Self-checks** | Nightly database integrity check, unit tests for every decision rule, and a consistent backup copy. Code changes only ship through `deploy.sh`, which tests a copy first and rolls back on failure. |
 
 ---

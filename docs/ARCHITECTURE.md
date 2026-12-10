@@ -387,6 +387,13 @@ $$
 
 and the lowest wins (the full wait always works, $E[t_{w_0}] = w_0$). Simulated on a step that needs 1.2 s after a 4 s wait, it settles near 2 s.
 
+### 4.18 Self-healing loop (Dec 2026)
+
+1. **Ollama last turn.** In `_call`, the local Ollama provider gets $\max(\text{deadline},\ now + 60\,\text{s})$. Before this, a cloud model that hung until its read timeout used up the 60 s plan window, and the rest failed "out of time" without Ollama ever being tried (10 of the 54 failures in the 30 days before).
+2. **Doctor queue.** `free_task.finish` appends every failed job (not kill-switch or user stops) to `data/doctor_queue.jsonl`: goal, failure line, job id, paths to the trace and job folder.
+3. **Daily doctor.** A scheduled Claude Code session (06:43, on the owner's computer and Claude plan; not part of Jarvis's runtime, which still calls no Claude) works through the queue biggest cause first. Per problem it either teaches a recipe (`free_task.py teach "<goal>" '<steps>'`, verified by a replay), fixes the code through `deploy.sh`, or clears it as out of Jarvis's control. It writes `data/doctor_report.txt`, which the morning brief includes. Taught recipes start with fresh Bayes stats (§4.15), so a bad one is retired by the same math as any other.
+4. Rules the doctor follows: no paid model calls added to runtime, free models never edit code, money/messages never automated, safety bars never lowered, public repo stays free of personal details.
+
 ## 5. Why not more math
 
 Considered and skipped because they wouldn't pay for themselves at this scale: SVD/PCA, Markov chains, PID control, ridge regression or perceptrons (Bayes + k-NN do the same job on this little data), softmax model routing (Groq clearly wins), compression / information bottleneck (all data ≈ 400 KB, disk 35 %), attention / SSMs / neural ODEs (no training data volume to justify them). Revisit when recipes > 20 or data > 1 GB.
@@ -407,4 +414,5 @@ Considered and skipped because they wouldn't pay for themselves at this scale: S
 | `recipematch.py` | recipe matching + Bayes trust, shadow grading, leave-one-out templates, wait tuner (`python recipematch.py` self-check) |
 | `data/jarvis.db` | tasks, cards (decision log), append-only events; `data/backup/jarvis.db` nightly copy |
 | `data/pc_recipe_stats.json` | decayed recipe, match-kind and wait outcomes |
+| `data/doctor_queue.jsonl` / `doctor_report.txt` | failed jobs waiting for the daily Claude doctor; its last report |
 | `hud.py` `/feed` | Server-Sent Events from `events`; HUD Board panel |

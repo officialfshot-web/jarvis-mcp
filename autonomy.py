@@ -265,6 +265,13 @@ def digest():
     except Exception:
         n = 0
     out.append(f"Waiting for Claude's review: {n}")
+    try:  # the daily Claude doctor (scheduled Claude Code session) fixes queued failures and writes this report
+        q = len(ft.DOCTOR.read_text().splitlines()) if ft.DOCTOR.exists() else 0
+        rep = (ft.DOCTOR.parent / "doctor_report.txt")
+        out.append(f"Failed jobs waiting for the doctor: {q}" + (f"\nDoctor's last report:\n{rep.read_text(errors='replace')[:600]}"
+                                                                 if rep.exists() and time.time() - rep.stat().st_mtime < 36 * 3600 else ""))
+    except Exception:
+        pass
     ex = load(MEMORY, {}).get("ex", [])
     out.append(f"Memory: {len(ex)} labelled events ({sum(e['y'] for e in ex)} useful / {sum(1 - e['y'] for e in ex)} noise)"
                + ("" if trusted() else "; spot checks found it unreliable, so the judge decides for now"))
