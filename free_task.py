@@ -23,6 +23,7 @@ from pathlib import Path
 
 import localbrain as brain
 import uimatch
+import recipematch
 
 MAX_STEPS = 15
 ACTION_SECONDS = 110  # action jobs stop themselves before the 120s AI cap
@@ -716,9 +717,8 @@ def _rkey(goal: str) -> str:
 def _recipe_key(goal: str):
     """The saved recipe name this goal would replay (same match as _recipe_get), else None."""
     try:
-        import difflib
-        d, k = json.loads(PC_RECIPES.read_text()), _rkey(goal)
-        return k if k in d else next(iter(difflib.get_close_matches(k, list(d), n=1, cutoff=0.9)), None)
+        f = recipematch.find(_rkey(goal), json.loads(PC_RECIPES.read_text()), raw=goal)
+        return f[0] if f else None
     except Exception:
         return None
 
@@ -790,14 +790,10 @@ def _route(goal: str, yt):
     return None
 
 
-def _recipe_get(key: str):
+def _recipe_get(key: str, raw: str = ""):
+    """-> (matched key, steps, how) via recipematch (exact / paraphrase / fill-in, abstains when unsure), else None."""
     try:
-        d = json.loads(PC_RECIPES.read_text())
-        if key in d:
-            return d[key]
-        import difflib
-        m = difflib.get_close_matches(key, list(d), n=1, cutoff=0.9)
-        return d[m[0]] if m else None
+        return recipematch.find(key, json.loads(PC_RECIPES.read_text()), raw=raw)
     except Exception:
         return None
 
@@ -815,11 +811,26 @@ def _recipe_put(key: str, steps: list) -> None:
 LEARNED = Path("/home/jarvis/work/data/learned_rules.md")
 
 
-def _recipe_steps(steps: list) -> list:
+# hotkeys that rearrange the whole desktop: kept in a recipe only when the goal asks for that
+_DESKTOP_KEYS = re.compile(r"^(win\+(d|m|tab|up|down|left|right|shift\+m|home)|alt\+tab|alt\+f4)$")
+_DESKTOP_WORDS = {"desktop", "minimize", "minimise", "maximize", "maximise", "switch", "snap", "close", "windows"}
+
+
+def _recipe_steps(steps: list, goal: str = "") -> list:
     """Steps to save as a recipe. A click keeps no coordinates: on replay it clicks wherever the locate before it
-    finds the control then, so a moved window or button still works (locate is token-free and never guesses)."""
-    return [{"type": "click", "at": "located", "clicks": int(st.get("clicks", 1))} if st.get("type") == "click" else st
-            for st in steps]
+    finds the control then, so a moved window or button still works (locate is token-free and never guesses).
+    Steps the goal did not ask for are left out, so a replay can't repeat a detour (e.g. Win+D before a locate)."""
+    words = set(re.findall(r"[a-z]+", goal.lower()))
+    no = set(re.findall(r"\bno (click|key|typing|type)", goal.lower()))
+    out = []
+    for st in steps:
+        k = st.get("type")
+        if k == "key" and _DESKTOP_KEYS.match(str(st.get("keys", "")).lower().replace(" ", "")) and not words & _DESKTOP_WORDS:
+            continue
+        if k == "title" or (k == "click" and "click" in no) or (k == "key" and "key" in no) or (k == "type" and no & {"typing", "type"}):
+            continue
+        out.append({"type": "click", "at": "located", "clicks": int(st.get("clicks", 1))} if k == "click" else st)
+    return out
 
 
 def _recipe_drop(key: str) -> None:
@@ -1190,16 +1201,19 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                     return False
             return True
 
-        cached = None if "fresh" in goal.lower() else _recipe_get(key)
+        hit = None if "fresh" in goal.lower() else _recipe_get(key, goal)
+        cached = hit[1] if hit else None
         if cached and any(st.get("type") == "click" and st.get("at") != "located" for st in cached):
-            _recipe_drop(key)  # old recipe with fixed-coordinate clicks
+            _recipe_drop(hit[0])  # old recipe with fixed-coordinate clicks
             cached = None
         if cached:
+            how = "" if hit[2] == "exact" else f", {hit[2]} of {hit[0][:60]!r}"
             if _replay(cached):
-                _log(f"[{tid}] recipe replayed ({len(cached)} steps, 0 tokens)")
-                return True, f"recipe replayed ({len(cached)} steps, 0 tokens)"
-            _log(f"[{tid}] recipe replay failed, dropped it, using AI")
-            _recipe_drop(key)
+                _log(f"[{tid}] recipe replayed ({len(cached)} steps, 0 tokens{how})")
+                return True, f"recipe replayed ({len(cached)} steps, 0 tokens{how})"
+            if hit[2] == "exact":  # a near match failing says nothing about the saved recipe itself
+                _recipe_drop(hit[0])
+            _log(f"[{tid}] recipe replay failed{how}, using AI")
         while True:
             left = ACTION_SECONDS - (time.time() - t0)
             if left <= 5:
@@ -1221,7 +1235,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                 if kind == "done":
                     ok_d = bool(step.get("ok", True))
                     if ok_d and done_steps:
-                        _recipe_put(key, _recipe_steps(done_steps))
+                        _recipe_put(key, _recipe_steps(done_steps, goal))
                     return ok_d, str(step.get("summary", "done")).strip()
                 if steps_run >= MAX_STEPS:
                     return False, f"hit the {MAX_STEPS}-step limit"
@@ -1475,6 +1489,10 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     assert wilson_low(0, 0) == 0 and abs(wilson_low(150, 150) - 0.975) < 0.01 and wilson_low(9, 10) < 0.9
     globals()["COLLEGE"] = Path("/tmp/college_selfcheck.jsonl")  # keep test rows out of the real log
     assert _route("pause youtube", ("pause", "")) is None  # shadow: the regex result stands
+    _w = [{"type": "key", "keys": "win+d"}, {"type": "locate", "what": "Spotify"}]
+    assert _recipe_steps(_w, "locate the Spotify icon on the taskbar, no clicks") == _w[1:]
+    assert _recipe_steps(_w, "show the desktop then locate Spotify") == _w
+    assert _recipe_steps([{"type": "locate", "what": "x"}, {"type": "click", "x": 1, "y": 1}], "find x, no clicks") == [{"type": "locate", "what": "x"}]
     _r = _recipe_steps([{"type": "locate", "what": "Sign in"}, {"type": "click", "x": 41, "y": 77, "clicks": 2},
                         {"type": "key", "keys": "enter"}])
     assert _r[1] == {"type": "click", "at": "located", "clicks": 2} and _r[0]["what"] == "Sign in" and len(_r) == 3, _r
