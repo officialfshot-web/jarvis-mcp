@@ -232,7 +232,42 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
-## plugins/active/glasses_vision.py (367 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+## plugins/active/glasses_vision.py (333 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+- sigmoid L21-22
+- entropy L24-25
+- wilson_lo L27-31
+- shrink L33-34
+- ema_update L36-47: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
+- provider_timeout L49-50
+- _dot L52-53
+- _centroid L55-60
+- _cos L62-64
+- probe L66-68
+- calibrate L70-90: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
+- probability L92-102: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
+- _feats L114-116
+- _tfidf L120-123
+- route L127-135
+- _load L139-143
+- _save L147-150
+- _http L152-156
+- _health L158-159
+- _fail_rate L161-163
+- _ask L165-190
+- _embed L192-199
+- _frame L201-205
+- look L209-237: Answer a question about the newest glasses frame with the right local 
+- watch L239-266: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L268-277: Your label for the last watch check of this rule; counts twice as much
+- status L279-292
+- register L294-314
+
+## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
+- _ps L10-28
+- _short L31-39
+- register L42-57
+
+## plugins/pending/glasses_vision.py (367 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
 - sigmoid L26-27
 - entropy L29-30
 - wilson_lo L32-36
@@ -263,11 +298,6 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - feedback L302-311: Your label for the last watch check of this rule; counts twice as much
 - status L313-326
 - register L328-348
-
-## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
-- _ps L10-28
-- _short L31-39
-- register L42-57
 
 ## recipematch.py (124 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
 - _norm L29-30
