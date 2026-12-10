@@ -1401,7 +1401,8 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             if local:  # proved in shadow: skip the spec call for plain action jobs
                 plan, job["providers"]["plan"] = {"spec": ""}, "local-bayes"
             else:
-                plan = _call(["groq", "gemini", "gemini2", "openrouter", "ollama"], [
+                # measured PLAN medians: qwen-on-groq 0.6 s, groq 1.1 s, gemini2 6.2 s, gemini 14-17 s, openrouter 34 s
+                plan = _call(["groq", "qwen", "gemini2", "gemini", "openrouter", "ollama"], [
                     {"role": "system", "content": _rules(PLAN_SYS.replace("{home}", home).replace("{desktop}", desktop),
                                                          *(("design",) if UI_WORDS.search(goal) else ()))},
                     {"role": "user", "content": f"Goal: {goal}"}], t0 + 60, job, "plan", temperature=0.5, cap=PLAN_CALL)
