@@ -51,7 +51,8 @@ Full diagrams: `docs/ARCHITECTURE.md` §2.1. New services: `jarvis-worker.timer`
 | Recipe works? | Beta posterior, similar recipes lend ≤ 5 pseudo-counts (Jaccard ≥ 0.3) | retire below 0.25 |
 | Right recipe? | Beta per match kind; decision bar from the 10:1 cost of a wrong replay | replay if > 10/11 ≈ 0.909 |
 | Untrusted guesses | shadow: the AI does the job, its steps grade the guess | fill-ins on after ~20 clean matches |
-| Templates | leave-one-out swaps over the whole recipe library | today 0 agree / 2 disagree → P = 0.20 |
+| Templates | leave-one-out swaps over the whole recipe library | today 0 agree / 1 disagree → P = 0.25 |
+| Spelling | variants folded to one form; duplicates with identical steps are one candidate | 4 of 40 probes improved, none worse |
 | Wait tuner | Thompson on $E[t]=v+(1-p)(w_0-v+1)$ | 4 s wait → ~2 s in simulation |
 
 ## 5. Changes (git, all pushed to `officialfshot-web/jarvis-mcp` main)
@@ -71,6 +72,7 @@ Full diagrams: `docs/ARCHITECTURE.md` §2.1. New services: `jarvis-worker.timer`
 | d57d928 | Nightly selftest runs the recipe math check |
 | 88b83d5 | Recipe wait tuner |
 | b51a4fd | Leave-one-out templates as evidence |
+| (follow-up) | Spelling-variant folding; identical-step recipes count as one candidate |
 | (this commit) | Docs: this report, ARCHITECTURE §2.1 + §4.13–4.17, SETUP, unit files |
 
 **Removed from the original plan, and why.** Phone Approve/Decline cards, the learned interrupt threshold θ, card expiry from response times and the Wilson auto-approve rule all needed the owner in the loop. They were taken out when the owner asked for no approvals.
@@ -89,8 +91,8 @@ Full diagrams: `docs/ARCHITECTURE.md` §2.1. New services: `jarvis-worker.timer`
 
 - **HUD Board not checked visually.** The page is behind the Cloudflare login; open it once on phone and desktop.
 - **Only 1 of 10 recipe waits is tunable today** (the one before focusing Sound settings). Waits before PowerShell steps stay fixed, because retrying those could repeat their effects. Coverage grows as new recipes with locate/focus/click are saved.
-- **Fill-ins stay off** until the library and shadow checks prove them (currently P = 0.20). Look-alike goals must share at least 2 words besides the swapped part, so "open Spotify" vs "open Discord" is not a swap.
-- **Spelling variants** ("favorite"/"favourite") make two recipes look different; mapping variants to one form would help (not built).
+- **Fill-ins stay off** until the library and shadow checks prove them (currently P = 0.25). Look-alike goals must share at least 2 words besides the swapped part, so "open Spotify" vs "open Discord" is not a swap.
+- **Spelling variants** are folded with a fixed word list (`recipematch.SPELL`); new variants have to be added to it by hand.
 - **The worker only runs PC jobs** (`free_task`); VM jobs are off by owner rule. Tasks of type `manual` are never picked up.
 - `free_task` still blocks destructive PC commands unless a task says "allow destructive".
 - The first worker job took a few minutes to get its reply although the job finished in 9 s; later calls took 36 s or less. Not investigated; likely a one-off after a restart.

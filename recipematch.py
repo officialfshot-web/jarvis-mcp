@@ -30,8 +30,20 @@ DANGER = re.compile(r"stop-process|taskkill|remove-item|\brm\b|\bdel\b|format-|s
 SLOT_FIELDS = ("text", "url", "command", "what")
 
 
+# British -> American (and other spelling variants), so "favourite song" and "favorite song" are one goal
+SPELL = {"favourite": "favorite", "colour": "color", "grey": "gray", "centre": "center", "theatre": "theater",
+         "organise": "organize", "maximise": "maximize", "minimise": "minimize", "recognise": "recognize",
+         "realise": "realize", "analyse": "analyze", "behaviour": "behavior", "programme": "program",
+         "dialogue": "dialog", "licence": "license", "cancelled": "canceled", "travelling": "traveling",
+         "fave": "favorite", "fav": "favorite", "pls": "please", "plz": "please", "vid": "video", "vids": "videos"}
+
+
+def _spell(w: str) -> str:
+    return SPELL.get(w) or (SPELL[w[:-1]] + "s" if w.endswith("s") and w[:-1] in SPELL else w)
+
+
 def _norm(key: str) -> list:
-    return [w for w in PREFIX.sub("", key).split() if w not in FILLER]
+    return [w for w in map(_spell, PREFIX.sub("", key).split()) if w not in FILLER]
 
 
 def _danger(steps) -> bool:
@@ -101,6 +113,11 @@ def find(key: str, recipes: dict, raw: str = "", fill_ins=None):
     if not scored:
         return None
     scored.sort(key=lambda t: -t[0])
+    uniq = []  # recipes with identical steps are one candidate: a tie between duplicates is not ambiguity
+    for c in scored:
+        if not any(same_steps(c[2], u[2]) for u in uniq):
+            uniq.append(c)
+    scored = uniq
     best = scored[0]
     lead = best[0] - (scored[1][0] if len(scored) > 1 else 0.0)
     if best[0] >= TAU and lead >= MARGIN:
@@ -302,4 +319,9 @@ if __name__ == "__main__":  # self-check
     assert template_evidence(many) == (30, 0)
     assert verdict(("search youtube band0 live set", [], "fill-in"), many, {}) == "replay", "a consistent library proves it"
     assert verdict(("search youtube khruangbin live set", [], "fill-in"), T, {}) == "shadow", "an inconsistent one does not"
+    D = {"open youtube music and play favorite song": [{"type": "ps", "command": "yt_favorites.ps1"}],
+         "open youtube music and play favourite song": [{"type": "ps", "command": "yt_favorites.ps1"}]}
+    assert _norm("my favourite songs") == _norm("my favorite songs") == ["favorite", "songs"]
+    assert find("please open youtube music and play my favourite song", D), "spelling variants + duplicate recipes still match"
+    assert template_evidence(D) == (0, 0), "a spelling difference is not a template test"
     print("recipematch self-check ok")

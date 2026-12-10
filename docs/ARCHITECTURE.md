@@ -375,7 +375,9 @@ $$
 P(\text{right}_{\text{fill-in}}) = \frac{1 + s + a_{loo}}{3 + s + f + a_{loo} + d_{loo}}
 $$
 
-Dec 2026 library: 36 recipes, $a_{loo} = 0$, $d_{loo} = 2$, so $P = 0.20$ and fill-ins stay in shadow until the library and shadow checks prove them.
+Dec 2026 library: 36 recipes, $a_{loo} = 0$, $d_{loo} = 1$, so $P = 0.25$ and fill-ins stay in shadow until the library and shadow checks prove them.
+
+Before any comparison, words are folded to one spelling (`SPELL`: favourite → favorite, colour → color, minimise → minimize, ...), and candidates with identical steps count as one, so duplicate recipes never cause a tie.
 
 ### 4.17 Wait tuner (recipematch `pick_wait`)
 

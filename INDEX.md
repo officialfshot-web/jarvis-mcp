@@ -273,25 +273,26 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L31-39
 - register L42-57
 
-## recipematch.py (305 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
-- _norm L33-34
-- _danger L37-38
-- _slot L41-54: g and k equal except one contiguous span (old in k, new in g)? -> (old
-- _swap L57-70: Replace the old span inside step texts; None if it appears nowhere (th
-- find L73-108: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
-- load_stats L121-125
-- _decayed L128-132
-- record L135-143: Add one outcome (kind 'recipe' or 'how') with time decay, and save.
-- forget L146-149: New steps were saved under this key: their history starts with the AI'
-- sim L152-154
-- p_works L157-169: Posterior mean P(recipe works): Beta(1, 1) + evidence from similar rec
-- template_evidence L172-186: (agree, disagree): leave-one-out over the saved recipes. For every pai
-- p_right L189-199: Posterior mean P(a near match of this kind picked the right recipe). F
-- verdict L202-206: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
-- _rung L215-216
-- pick_wait L219-230: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
-- record_wait L233-234
-- same_steps L237-240: Would replaying a have done what the AI did (b)? Strict: any doubt cou
+## recipematch.py (327 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
+- _spell L41-42
+- _norm L45-46
+- _danger L49-50
+- _slot L53-66: g and k equal except one contiguous span (old in k, new in g)? -> (old
+- _swap L69-82: Replace the old span inside step texts; None if it appears nowhere (th
+- find L85-125: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
+- load_stats L138-142
+- _decayed L145-149
+- record L152-160: Add one outcome (kind 'recipe' or 'how') with time decay, and save.
+- forget L163-166: New steps were saved under this key: their history starts with the AI'
+- sim L169-171
+- p_works L174-186: Posterior mean P(recipe works): Beta(1, 1) + evidence from similar rec
+- template_evidence L189-203: (agree, disagree): leave-one-out over the saved recipes. For every pai
+- p_right L206-216: Posterior mean P(a near match of this kind picked the right recipe). F
+- verdict L219-223: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
+- _rung L232-233
+- pick_wait L236-247: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
+- record_wait L250-251
+- same_steps L254-257: Would replaying a have done what the AI did (b)? Strict: any doubt cou
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
