@@ -95,36 +95,37 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _learn L908-923: After a failed job, a free model writes one short general lesson (max 
 - register L926-1523: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
-## hud.py (421 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
-- authorized L38-49
-- mcp_tool L52-60
-- pc L63-69
-- pick L72-77: The PC a request is about: ?pc=lenovo|victus (default lenovo).
-- pc_online L83-91
-- system L94-106
-- probe L114-121: TCP connect time in ms, or None if unreachable.
-- lab L124-129
-- index L136-138
-- state L141-153
-- last_heal L156-159
-- feed L162-167
-- report L170-173
-- screen L176-183
-- plugin_file L189-192
-- pending_plugins L195-197
-- _facts L204-208
-- pending_facts L211-212
-- fact_action L215-226: Approve (fact_ok: move into memory.json, newest 60) or discard (fact_n
-- incidents L248-249
-- incident_action L252-267
-- plugin L270-274
-- approve L277-291
-- action L294-322
-- remote_page L329-330
-- rshot L333-343
-- remote_input L346-370
-- card_route L373-401: GET: one-button confirm page (phone push opens it); POST: answer the c
-- guarded L413-417
+## hud.py (449 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
+- authorized L39-50
+- mcp_tool L53-61
+- pc L64-70
+- pick L73-78: The PC a request is about: ?pc=lenovo|victus (default lenovo).
+- pc_online L84-92
+- system L95-107
+- probe L115-122: TCP connect time in ms, or None if unreachable.
+- lab L125-130
+- index L137-139
+- state L142-154
+- last_heal L157-160
+- feed L163-168
+- report L171-174
+- screen L177-184
+- plugin_file L190-193
+- pending_plugins L196-198
+- _facts L205-209
+- pending_facts L212-213
+- fact_action L216-227: Approve (fact_ok: move into memory.json, newest 60) or discard (fact_n
+- incidents L249-250
+- incident_action L253-268
+- plugin L271-275
+- approve L278-292
+- action L295-323
+- remote_page L330-331
+- rshot L334-344
+- remote_input L347-371
+- card_route L374-402: GET: one-button confirm page (phone push opens it); POST: answer the c
+- feed_sse L405-428: Server-Sent Events: every event after ?after= (or the browser's Last-E
+- guarded L441-445
 
 ## hud_ext.py (544 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
 - service_state L56-61

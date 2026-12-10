@@ -4,6 +4,7 @@ Served on 127.0.0.1:8770. From the internet it is reached only through the Cloud
 where Cloudflare Access logs the user in; every tunnelled request must carry a valid Access JWT (checked here too).
 Requests without a Cloudflare header come from the VM itself (or an SSH port-forward) and are allowed.
 """
+import asyncio
 import hashlib
 import json
 import os
@@ -19,7 +20,7 @@ import jwt
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 import hud_ext
@@ -401,10 +402,37 @@ async def card_route(req):
     return JSONResponse({"id": cid, "status": c["status"]})
 
 
+async def feed_sse(req):
+    """Server-Sent Events: every event after ?after= (or the browser's Last-Event-ID), then live ones."""
+    try:
+        after = int(req.headers.get("last-event-id") or req.query_params.get("after") or 0)
+    except ValueError:
+        return JSONResponse({"error": "bad after"}, status_code=400)
+
+    async def gen():
+        nonlocal after
+        con, quiet = tasks.connect(), 0.0
+        while not await req.is_disconnected():
+            tasks.expire_due(con)
+            evs = tasks.events_after(con, after)
+            for e in evs:
+                after = e["id"]
+                yield f"id: {e['id']}\nevent: {e['kind']}\ndata: {e['json']}\n\n"
+            quiet = 0.0 if evs else quiet + 1
+            if quiet >= 30:
+                quiet = 0.0
+                yield ": keepalive\n\n"
+            await asyncio.sleep(1)  # shortcut: polls SQLite each second; fine for one user
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 app = Starlette(routes=[
     Route("/", index), Route("/api/state", state), Route("/api/feed", feed), Route("/api/report", report),
     Route("/api/screen", screen), Route("/remote", remote_page), Route("/api/rshot", rshot),
     Route("/api/remote/{kind}", remote_input, methods=["POST"]), Route("/api/plugin", plugin), Route("/api/action/{kind}", action, methods=["POST"]),
+    Route("/feed", feed_sse),
     Route("/cards/{cid}/{verb}", card_route, methods=["GET", "POST"]),
     *hud_ext.ROUTES,
 ])
