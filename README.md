@@ -10,7 +10,7 @@
 ![Cost](https://img.shields.io/badge/running%20cost-%240%20tokens-2ea44f)
 ![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)
 
-[Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Setup](#setup) · [Deep dive →](docs/ARCHITECTURE.md)
+[Architecture](#architecture) · [The brain](#the-brain-how-it-decides) · [The math](#the-math) · [Safety](#safety-it-never-clicks-blind) · [Tools](#tools) · [Setup](#setup) · [Deep dive →](docs/ARCHITECTURE.md) · [Task board & autonomy report](docs/REPORT-2026-12-10-task-board.md)
 
 </div>
 

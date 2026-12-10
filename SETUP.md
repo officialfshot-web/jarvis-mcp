@@ -66,7 +66,7 @@ Check: `sudo grep -c '=.\+' /etc/jarvis-mcp.env` prints at least 4.
 ```bash
 sudo cp /opt/jarvis-mcp/deploy/systemd/* /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now jarvis-mcp jarvis-hud jarvis-alerts.timer jarvis-watchdog.timer jarvis-selftest.timer
+sudo systemctl enable --now jarvis-mcp jarvis-hud jarvis-alerts.timer jarvis-watchdog.timer jarvis-selftest.timer jarvis-brief.timer jarvis-worker.timer
 ```
 Check: `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8765/mcp` prints `401` (alive, token required).
 

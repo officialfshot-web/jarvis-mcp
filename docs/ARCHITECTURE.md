@@ -78,6 +78,30 @@ flowchart TB
 
 PC actions (free_task, do_task, click_text, click_screen_text, run_steps) all go through the **guard**: before every click or keypress the tool reads the active window title + Chrome address bar (or OCR text) and refuses if it doesn't contain the `expect` text, or if the window changed since the last step.
 
+### 2.1 Task board and autonomous worker (Dec 2026)
+
+```mermaid
+flowchart TB
+  CL[Claude / MCP client] -->|task_add · task_update · task_list<br/>ask_approval · undo_auto| TK[tasks.py]
+  TK --> DB[(jarvis.db · WAL<br/>tasks · cards · events · kv)]
+  TW[jarvis-worker.timer · 15 min] --> WK[tasks.py work<br/>drains queue ≤ 12 min]
+  WK -->|top P 'new' task| GATE{money / message words?<br/>skill Wilson upper below 0.2?}
+  GATE -->|yes| PARK[parked + reason]
+  GATE -->|no| FT[free_task on the PC]
+  FT --> REC{recipe?<br/>Bayes verdict}
+  REC -->|replay| RP[replay · tuned waits]
+  REC -->|shadow / none| AI[free models plan]
+  AI -.grades the guess.-> STATS[(pc_recipe_stats.json)]
+  RP --> STATS
+  FT --> OUT[done / failed + retry 1 h, 2 h]
+  OUT --> DB
+  DB --> FEED[HUD /feed · SSE] --> BOARD[HUD Board: columns by P + decisions]
+  TB[jarvis-brief.timer · 07:40 home time] --> BR[tasks.py brief<br/>rules → Ollama/free by Thompson] --> NTFY[one ntfy push]
+  SELF[nightly selftest] -.integrity · unit tests · backup copy.-> DB
+```
+
+Only Claude Code sessions change Jarvis's code. At runtime it uses no Claude; no model ever edits its code (`vm_task` stays disabled). Jarvis improves through the math in 4.13–4.17, which tunes data and behaviour, never code.
+
 ## 3. Event pipeline (one event, end to end)
 
 ![Event math pipeline](schematics/3-event-math-pipeline.svg)
@@ -294,6 +318,75 @@ $$
 
 So the reply now goes out before the page loads. A random Recap song is picked from a weekly cache, and a detached process plays it. Measured: **0.4 s** reply instead of 7–10 s.
 
+### 4.13 Task board, priority and autonomy (tasks.py)
+
+Every sample is weighted by time decay with a 14-day half-life (age in days):
+
+$$
+w = 0.5^{\,\text{age}/14}
+$$
+
+Priority of an open task, used to order `task_list`, the HUD Board and the worker:
+
+$$
+P = 0.5\,U + 0.4\,I - 0.1\,C,\qquad U = e^{-h/24}\ (0\text{ with no deadline}),\qquad I = \frac{a+1}{n+2},\qquad C = \frac{\text{cost}}{\max \text{cost}}
+$$
+
+$h$ = hours to the deadline; $a$ = decayed count of finished tasks of that type that reached `done`, $n$ = decayed count of finished ones (done, failed or parked). $I$ is the Beta(1,1) posterior mean (Laplace's rule of succession).
+
+Approvals are decided with no human: `decide()` declines `NEVER_AUTO = {payment, purchase, send_message, send_email, payment_or_message}` and any action type `undo_auto` reported in the last 14 days; everything else is approved. Every decision is a row in `cards` plus an event.
+
+Model tier for the brief (local Ollama vs free models), Thompson sampling with cost $c \in [0,1]$:
+
+$$
+\theta_t \sim \text{Beta}(s_t+1,\ n_t-s_t+1),\qquad t^* = \arg\max_t\ \theta_t - 0.3\,c_t
+$$
+
+### 4.14 Worker skill, retries and calibration (tasks.py `work`)
+
+Per task type the worker keeps decayed (successes $k$, tries $n$). It parks a type only when it is clearly bad at it: the 95% Wilson **upper** bound is below 0.2.
+
+$$
+p_{hi} = \frac{\hat p + \frac{z^2}{2n} + z\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}} < 0.2,\qquad \hat p = \frac{k}{n},\ z = 1.96
+$$
+
+With zero successes this needs $n > 15.4$, so a short bad streak never parks a type. A failed task is retried at most twice, after $2^{\text{tries}-1}$ hours (1 h, 2 h), and the retry's goal carries the previous error. Before each job the worker predicts $\hat y = (k+1)/(n+2)$; the scorecard reports the Brier score $\frac{1}{N}\sum(\hat y - y)^2$ (0 perfect, 0.25 coin flip): falling means it is learning.
+
+### 4.15 Recipe trust (recipematch `p_works`, `p_right`, `verdict`)
+
+Each saved recipe keeps decayed successes $s$ and failures $f$. Similar recipes (word Jaccard $\text{sim} \ge 0.3$) lend evidence, scaled to at most 5 pseudo-counts so a recipe's own record dominates:
+
+$$
+P(\text{works}) = \frac{1 + \lambda S + s}{2 + \lambda (S+F) + s + f},\quad S = \sum_j \text{sim}_j s_j,\ F = \sum_j \text{sim}_j f_j,\quad \lambda = \min\!\left(1, \tfrac{5}{S+F}\right)
+$$
+
+A replay can go wrong in two ways that cost very different amounts, so they are judged apart:
+
+- **Wrong recipe** (runs the wrong actions; cost 10 vs 1 for a miss): replay a near match only if $P(\text{right}) > 10/11 \approx 0.909$, the break-even of $(1-p)\cdot 10 < 1$.
+- **Right recipe that fails** (about 1 s, then the AI takes over): replay while $P(\text{works}) \ge 0.25$. An exact recipe below that is retired and re-learned. One unlucky failure no longer deletes it.
+
+$P(\text{right})$ is a Beta posterior per match kind: paraphrase prior Beta(20,1) (TAU was calibrated to clear the bar; about 3 wrong ones switch them off), fill-in prior Beta(1,2) (its one real try went wrong). Matches that are not trusted yet run in **shadow**: the AI plans the job, and afterwards Jarvis checks whether the recipe would have produced exactly the same steps (`same_steps`). Each check is an observation.
+
+### 4.16 Templates by leave-one-out (recipematch `template_evidence`)
+
+For every ordered pair of saved recipes whose goals differ in one span, swap that span in one recipe's steps and compare with the other's. A match counts for fill-ins and a mismatch against, added to the shadow evidence:
+
+$$
+P(\text{right}_{\text{fill-in}}) = \frac{1 + s + a_{loo}}{3 + s + f + a_{loo} + d_{loo}}
+$$
+
+Dec 2026 library: 36 recipes, $a_{loo} = 0$, $d_{loo} = 2$, so $P = 0.20$ and fill-ins stay in shadow until the library and shadow checks prove them.
+
+### 4.17 Wait tuner (recipematch `pick_wait`)
+
+A fixed wait $w_0$ before a locate/focus/click step (safe to retry: a failed attempt does nothing) tries the rungs $v \in \{0.75, 0.5, 0.25\}\,w_0$. Too short costs one retry after waiting the rest, so the expected time of a rung, with a Thompson draw $p \sim \text{Beta}(s+1, f+1)$, is
+
+$$
+E[t_v] = v + (1-p)\,(w_0 - v + 1\text{ s})
+$$
+
+and the lowest wins (the full wait always works, $E[t_{w_0}] = w_0$). Simulated on a step that needs 1.2 s after a 4 s wait, it settles near 2 s.
+
 ## 5. Why not more math
 
 Considered and skipped because they wouldn't pay for themselves at this scale: SVD/PCA, Markov chains, PID control, ridge regression or perceptrons (Bayes + k-NN do the same job on this little data), softmax model routing (Groq clearly wins), compression / information bottleneck (all data ≈ 400 KB, disk 35 %), attention / SSMs / neural ODEs (no training data volume to justify them). Revisit when recipes > 20 or data > 1 GB.
@@ -310,3 +403,8 @@ Considered and skipped because they wouldn't pay for themselves at this scale: S
 | `localbrain.py` | TF-IDF router, tempered Bayes mode pick, Wilson takeover bar (`python localbrain.py` self-check) |
 | `data/college.jsonl` | every decision (local/model/shadow) — the training and grading log |
 | `deploy.sh` | test on :8799 → commit → push → restart |
+| `tasks.py` | task board, state machine, autonomous decisions, priority P, worker, morning brief, Thompson tiers (`python tasks.py selftest`) |
+| `recipematch.py` | recipe matching + Bayes trust, shadow grading, leave-one-out templates, wait tuner (`python recipematch.py` self-check) |
+| `data/jarvis.db` | tasks, cards (decision log), append-only events; `data/backup/jarvis.db` nightly copy |
+| `data/pc_recipe_stats.json` | decayed recipe, match-kind and wait outcomes |
+| `hud.py` `/feed` | Server-Sent Events from `events`; HUD Board panel |

@@ -1,0 +1,8 @@
+[Unit]
+Description=Jarvis morning brief (ntfy)
+[Service]
+Type=oneshot
+User=jarvis
+EnvironmentFile=/etc/jarvis-mcp.env
+WorkingDirectory=/opt/jarvis-mcp
+ExecStart=/opt/jarvis-mcp/venv/bin/python /opt/jarvis-mcp/tasks.py brief

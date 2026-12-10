@@ -1,0 +1,9 @@
+[Unit]
+Description=Jarvis worker: run the top board task on the PC with free models
+[Service]
+Type=oneshot
+User=jarvis
+EnvironmentFile=/etc/jarvis-mcp.env
+WorkingDirectory=/opt/jarvis-mcp
+TimeoutStartSec=30min
+ExecStart=/opt/jarvis-mcp/venv/bin/python /opt/jarvis-mcp/tasks.py work
