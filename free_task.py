@@ -1464,7 +1464,8 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
         _call(["groq", "qwen", "gemini"], [{"role": "user", "content": "hi"}], time.time() + 60, j, "t")
         raise AssertionError("should fail")
     except RuntimeError as e:
-        assert str(e).count("not set") == 3, e
+        # groq may say "near daily token limit" instead (budget is checked first): every provider still reports
+        assert all(f"{p}:" in str(e) for p in ("groq", "qwen", "gemini")) and str(e).count("not set") >= 2, e
     assert RAW_CMD.match("Get-Process | select -first 1") and RAW_CMD.match("ipconfig /all")
     assert not RAW_CMD.match("Open youtube and play the first video")
     assert yt_intent("Play lofi jazz on YouTube.") == ("search", "lofi jazz")
