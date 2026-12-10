@@ -18,7 +18,12 @@ SYN = {"logo": "start", "gear": "settings", "cog": "settings", "x": "close", "fo
        "mail": "outlook", "email": "outlook", "time": "clock", "date": "clock", "weather": "widgets",
        "dots": "options", "ellipsis": "options", "kebab": "options", "arrow": "", "chevron": "", "yellow": "",
        "three": "", "session": "", "pinned": ""}
-TAU, MARGIN = 0.55, 0.12  # calibrated on perf/locate_cases.json (cost: wrong click 10, not found 1)
+TAU, MARGIN = 0.55, 0.02  # calibrated on perf/locate_cases.json (cost: wrong click 10, not found 1): 0 wrong at any
+# margin there; the score floor keeps out absent targets, a bigger margin only turned right answers into misses
+# the description's own type word is evidence for the kind of control ("search box" = the Edit, not the button)
+TYPE_HINT = {"box": ("Edit", "ComboBox"), "field": ("Edit", "ComboBox"), "input": ("Edit", "ComboBox"),
+             "textbox": ("Edit",), "searchbox": ("Edit", "ComboBox"), "dropdown": ("ComboBox",), "link": ("Hyperlink",),
+             "tab": ("TabItem", "RadioButton"), "checkbox": ("CheckBox",), "button": ("Button", "SplitButton")}
 
 
 def _words(s: str) -> list:
@@ -58,6 +63,7 @@ def score(what: str, els: list) -> list:
         return []
     qg = _grams(" ".join(k for k, v in q.items() if v == 1))
     tray = "taskbar" in raw or "tray" in raw
+    want = {t for w in _words(raw) for t in TYPE_HINT.get(w, ())}
     spots = {}
     for i, e in enumerate(els):
         name, x, y = e[0], e[1], e[2]
@@ -75,6 +81,8 @@ def score(what: str, els: list) -> list:
             s -= 0.10  # no taskbar mentioned: the front window is the likelier place
         if len(e) > 3 and e[3] == "Text":
             s -= 0.03  # prefer the clickable control over its label
+        if len(e) > 3 and e[3] in want:
+            s += 0.08
         key = (round(x / 15), round(y / 15))  # same spot = same target
         if s > spots.get(key, (-9, -1))[0]:
             spots[key] = (s, i)
@@ -100,4 +108,5 @@ if __name__ == "__main__":  # self-check
     assert match("the Steam icon on the taskbar", els)[0] == -1
     assert match("the Close button (X)", els)[0] == 5
     assert match("the Spotify icon", [["•", 1, 1], ["…", 2, 2], ["Spotify", 593, 978]])[0] == 2  # symbol-only names
+    assert match("the YouTube search box", [["Search", 400, 80, "Button"], ["Search", 300, 80, "ComboBox"]])[0] == 1
     print("uimatch self-check ok")

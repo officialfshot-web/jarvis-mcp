@@ -373,13 +373,13 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/watch.py (8 lines) - 
 - watch L2-8: Make Jarvis watch for something, in plain English, e.g. "tell me when 
 
-## uimatch.py (103 lines) - Token-free locate: match a description ("the Spotify icon on the taskbar") to named on-screen contro
-- _words L24-29
-- _grams L32-34
-- _cos L37-39
-- _hit L42-43
-- score L46-81: [(score, index)] best first, one entry per distinct spot.
-- match L84-91: (index or -1, best score, lead over the runner-up). -1 = not confident
+## uimatch.py (112 lines) - Token-free locate: match a description ("the Spotify icon on the taskbar") to named on-screen contro
+- _words L29-34
+- _grams L37-39
+- _cos L42-44
+- _hit L47-48
+- score L51-89: [(score, index)] best first, one entry per distinct spot.
+- match L92-99: (index or -1, best score, lead over the runner-up). -1 = not confident
 
 ## vm_task.py (110 lines) - vm_task: free models (Groq/Gemini) do whole jobs on the Jarvis VM with bash - zero Claude usage.
 - _key L19-20
