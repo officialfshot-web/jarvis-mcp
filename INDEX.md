@@ -41,57 +41,57 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L466-521
 - start L524-525
 
-## free_task.py (1492 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1495 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L54-61: (command, arg) when the goal is a plain YouTube request, else None.
-- _log L232-238
-- _stats L241-245
-- _count L248-261: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L264-266
-- _jobs_today L269-276
-- stats_line L279-287: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _apply L304-314: Apply {old, new} edits in order. One whose old text is missing or not 
-- _blocked L317-323
-- _post L326-330
-- _rules L336-343: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L346-366: Returns (text, cut_off, tokens_used).
-- _qwen L369-376
-- _groq_models L379-389: Configured Groq models that Groq currently serves, in preference order
-- _gemini L392-409: Returns (text, cut_off, tokens_used).
-- _gemini2 L412-414
-- _ollama L420-429: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L432-444: OpenRouter free model (OpenAI-compatible).
-- _locate L450-476: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
-- _json L479-492: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L495-506: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L509-510
-- college L516-527: Training log for later local models: one JSON line per decision. Trimm
-- wilson_low L530-535: 95% lower bound on a success rate from k of n: a few lucky agreements 
-- _health L541-552: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
-- _sick L555-558: Over half of the last 3-10 calls failed, the latest within 10 min: try
-- _order L561-563: Healthy providers first, keeping the given preference order; sick ones
-- _step_timeout L566-571: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
-- Progress L574-594: Loop guard. Fingerprint each step as hash(front window, step, result w
-- _call L597-644: Long JSON reply from the first provider that works, rotating on errors
-- _ask L647-676: Action mode: next steps from the first provider that works. Returns a 
-- _clean L679-681
-- _trim L684-686
-- _safe_path L689-694: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L697-705: {path: content} from a model reply, keeping only safe paths.
-- _tok L708-709
-- _save_job L712-726: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L735-737
-- _recipe_key L740-747: The saved recipe name this goal would replay (same match as _recipe_ge
-- _college_rows L753-757
-- _router L760-768
-- _mode_model L771-778
-- _route_check L781-794: Router claimed a goal the regex/recipes did not: one tiny free-model y
-- _route L797-814: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
-- _recipe_get L817-826
-- _recipe_put L829-836
-- _recipe_drop L842-848
-- _learned L851-856
-- _learn L859-874: After a failed job, a free model writes one short general lesson (max 
-- register L877-1439: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- _log L235-241
+- _stats L244-248
+- _count L251-264: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L267-269
+- _jobs_today L272-279
+- stats_line L282-290: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _apply L307-317: Apply {old, new} edits in order. One whose old text is missing or not 
+- _blocked L320-326
+- _post L329-333
+- _rules L339-346: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L349-369: Returns (text, cut_off, tokens_used).
+- _qwen L372-379
+- _groq_models L382-392: Configured Groq models that Groq currently serves, in preference order
+- _gemini L395-412: Returns (text, cut_off, tokens_used).
+- _gemini2 L415-417
+- _ollama L423-432: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L435-447: OpenRouter free model (OpenAI-compatible).
+- _locate L453-479: Gemini vision: center of `what` in the screenshot, as 'x=.. y=..' on a
+- _json L482-495: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L498-509: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L512-513
+- college L519-530: Training log for later local models: one JSON line per decision. Trimm
+- wilson_low L533-538: 95% lower bound on a success rate from k of n: a few lucky agreements 
+- _health L544-555: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
+- _sick L558-561: Over half of the last 3-10 calls failed, the latest within 10 min: try
+- _order L564-566: Healthy providers first, keeping the given preference order; sick ones
+- _step_timeout L569-574: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
+- Progress L577-597: Loop guard. Fingerprint each step as hash(front window, step, result w
+- _call L600-647: Long JSON reply from the first provider that works, rotating on errors
+- _ask L650-679: Action mode: next steps from the first provider that works. Returns a 
+- _clean L682-684
+- _trim L687-689
+- _safe_path L692-697: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L700-708: {path: content} from a model reply, keeping only safe paths.
+- _tok L711-712
+- _save_job L715-729: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L738-740
+- _recipe_key L743-750: The saved recipe name this goal would replay (same match as _recipe_ge
+- _college_rows L756-760
+- _router L763-771
+- _mode_model L774-781
+- _route_check L784-797: Router claimed a goal the regex/recipes did not: one tiny free-model y
+- _route L800-817: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
+- _recipe_get L820-829
+- _recipe_put L832-839
+- _recipe_drop L845-851
+- _learned L854-859
+- _learn L862-877: After a failed job, a free model writes one short general lesson (max 
+- register L880-1442: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (388 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L37-48
