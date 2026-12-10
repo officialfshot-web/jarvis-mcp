@@ -371,37 +371,6 @@ async def remote_input(req):
         return JSONResponse({"error": str(e)[:200]}, status_code=503)
 
 
-async def card_route(req):
-    """GET: one-button confirm page (phone push opens it); POST: answer the card (idempotent)."""
-    verb = req.path_params["verb"]
-    try:
-        cid = int(req.path_params["cid"])
-    except ValueError:
-        return JSONResponse({"error": "bad card id"}, status_code=400)
-    if verb not in ("approve", "decline"):
-        return JSONResponse({"error": "bad action"}, status_code=400)
-    con = tasks.connect()
-    c = tasks._row(con, "cards", cid)
-    if not c:
-        return JSONResponse({"error": "no such card"}, status_code=404)
-    if req.method == "GET":
-        import html
-        msg = (f"<form method=post><p>{html.escape(c['action'])}: {html.escape(c['why'] or '')}</p>"
-               f"<button style='font-size:2em'>{verb.title()}</button></form>" if c["status"] == "pending"
-               else f"<p>Card already {c['status']}.</p>")
-        return Response(f"<!doctype html><meta name=viewport content='width=device-width'>{msg}"
-                        f"<p><a href='/'>HUD</a></p>", media_type="text/html")
-    origin = req.headers.get("origin")
-    if origin and origin.split("//")[-1] != req.headers.get("host"):
-        return JSONResponse({"error": "cross-site"}, status_code=403)
-    if c["status"] == "pending":
-        c = tasks.card_answer(con, cid, "approved" if verb == "approve" else "declined")
-    if "text/html" in req.headers.get("accept", ""):
-        return Response(f"<!doctype html><meta name=viewport content='width=device-width'><p>Card {c['status']}."
-                        f"</p><p><a href='/'>HUD</a></p>", media_type="text/html")
-    return JSONResponse({"id": cid, "status": c["status"]})
-
-
 async def feed_sse(req):
     """Server-Sent Events: every event after ?after= (or the browser's Last-Event-ID), then live ones."""
     try:
@@ -411,9 +380,11 @@ async def feed_sse(req):
 
     async def gen():
         nonlocal after
-        con, quiet = tasks.connect(), 0.0
+        con, quiet, prio_at = tasks.connect(), 0.0, 0.0
         while not await req.is_disconnected():
-            tasks.expire_due(con)
+            if time.time() - prio_at > 60:
+                prio_at = time.time()
+                yield f"event: prio\ndata: {json.dumps({t['id']: t['p'] for t in tasks.task_list(con)})}\n\n"
             evs = tasks.events_after(con, after)
             for e in evs:
                 after = e["id"]
@@ -433,7 +404,6 @@ app = Starlette(routes=[
     Route("/api/screen", screen), Route("/remote", remote_page), Route("/api/rshot", rshot),
     Route("/api/remote/{kind}", remote_input, methods=["POST"]), Route("/api/plugin", plugin), Route("/api/action/{kind}", action, methods=["POST"]),
     Route("/feed", feed_sse),
-    Route("/cards/{cid}/{verb}", card_route, methods=["GET", "POST"]),
     *hud_ext.ROUTES,
 ])
 

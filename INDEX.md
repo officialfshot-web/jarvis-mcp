@@ -95,7 +95,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _learn L908-923: After a failed job, a free model writes one short general lesson (max 
 - register L926-1523: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
-## hud.py (449 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
+## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50
 - mcp_tool L53-61
 - pc L64-70
@@ -123,9 +123,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - remote_page L330-331
 - rshot L334-344
 - remote_input L347-371
-- card_route L374-402: GET: one-button confirm page (phone push opens it); POST: answer the c
-- feed_sse L405-428: Server-Sent Events: every event after ?after= (or the browser's Last-E
-- guarded L441-445
+- feed_sse L374-399: Server-Sent Events: every event after ?after= (or the browser's Last-E
+- guarded L411-415
 
 ## hud_ext.py (544 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
 - service_state L56-61
@@ -333,24 +332,26 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - rpc L19-35
 - status L72-79
 
-## tasks.py (278 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
-- connect L27-32
-- _event L35-37
-- _row L40-42
-- _when L45-53: Deadline as epoch seconds from '' / epoch / ISO text (naive = America/
-- task_add L56-77: New task id; the same idem_key returns the existing task instead of a 
-- task_update L80-107: Apply changes; illegal state transitions raise ValueError. Returns the
-- task_list L110-113
-- card_new L116-129
-- card_answer L132-151: Approve/decline a pending card. Idempotent: an answered card is return
-- expire_due L154-156
-- cards_pending L159-161
-- events_after L164-165
-- push_card L168-178: Phone push with Approve/Decline buttons; they open the HUD (behind its
-- _line L181-182
-- register L185-223: MCP tools; called from server.py like free_task.register.
-- _classify L226-241: {idx: 'needs_you'|'can_wait'} for items rules could not place: local O
-- brief L244-269: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
+## tasks.py (302 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+- connect L31-36
+- _event L39-41
+- _row L44-46
+- _when L49-57: Deadline as epoch seconds from '' / epoch / ISO text (naive = America/
+- task_add L60-81: New task id; the same idem_key returns the existing task instead of a 
+- task_update L84-111: Apply changes; illegal state transitions raise ValueError. Returns the
+- w L116-118: Time-decay weight of a sample taken at epoch ts.
+- interest L121-129: I: Beta mean (acted + 1) / (n + 2) over finished tasks of this type, a
+- task_list L132-144: Tasks with priority p = 0.5*U + 0.4*I - 0.1*C, best first.
+- decide L147-157: (approved, reason) with no human in the loop.
+- approve L160-174: Decide, record the decision as an answered card (+ event), return (car
+- undo L177-179: An auto-approved action was undone: block that action type for HALF_LI
+- tier_order L182-192: Thompson sampling: draw Beta(s+1, n-s+1) per tier from decayed outcome
+- tier_result L195-196
+- events_after L199-200
+- _line L203-204
+- register L207-241: MCP tools; called from server.py like free_task.register.
+- _classify L244-264: {idx: 'needs_you'} for items rules could not place. Model tier order b
+- brief L267-293: Morning brief text: 'Needs you' / 'Can wait', rules first, then models
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11

@@ -1,6 +1,8 @@
 """Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in the same
 transaction; the HUD streams events from /feed. Pure Python, no AI calls."""
 import json
+import math
+import random
 import sqlite3
 import time
 from datetime import datetime
@@ -11,7 +13,9 @@ DB = Path("/home/jarvis/work/data/jarvis.db")
 TZ = ZoneInfo("UTC")
 NEXT = {"new": {"working", "parked"}, "working": {"needs_you", "done", "parked", "failed"},
         "needs_you": {"working", "done", "parked", "failed"}, "parked": {"working"}, "done": set(), "failed": set()}
-CARD_DONE = {"approved", "declined", "expired"}
+NEVER_AUTO = {"send_message", "payment", "purchase", "delete", "security_setting"}  # always declined, whatever the math
+HALF_LIFE = 14  # days: a sample this old counts half
+TIERS = {"ollama": 0.0, "free": 1.0}  # normalized cost per tier (rules always run first, cost 0)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'general',
   state TEXT NOT NULL DEFAULT 'new', created REAL, updated REAL, deadline REAL, cost REAL DEFAULT 0, result TEXT,
@@ -107,75 +111,93 @@ def task_update(con, tid, state=None, result=None, deadline=None, cost=None):
         raise
 
 
-def task_list(con, state=None):
+
+
+def w(ts, now=None):
+    """Time-decay weight of a sample taken at epoch ts."""
+    return 0.5 ** (max(0.0, (now or time.time()) - ts) / 86400 / HALF_LIFE)
+
+
+def interest(con, ttype, now=None):
+    """I: Beta mean (acted + 1) / (n + 2) over finished tasks of this type, acted = done, time-decayed."""
+    a = n = 0.0
+    for state, upd in con.execute("SELECT state, updated FROM tasks WHERE type=? AND state IN ('done','failed','parked')",
+                                  (ttype,)):
+        x = w(upd, now)
+        n += x
+        a += x * (state == "done")
+    return (a + 1) / (n + 2)
+
+
+def task_list(con, state=None, now=None):
+    """Tasks with priority p = 0.5*U + 0.4*I - 0.1*C, best first."""
+    now = now or time.time()
     q, a = ("SELECT * FROM tasks WHERE state=?", (state,)) if state else \
         ("SELECT * FROM tasks WHERE state NOT IN ('done','failed')", ())
-    return [dict(r) for r in con.execute(q + " ORDER BY id", a)]
+    ts = [dict(r) for r in con.execute(q, a)]
+    cmax = max([t["cost"] or 0 for t in ts] + [0]) or 1
+    memo = {}
+    for t in ts:
+        u = math.exp(-max(0.0, t["deadline"] - now) / 3600 / 24) if t["deadline"] else 0.0
+        i = memo.setdefault(t["type"], interest(con, t["type"], now))
+        t["p"] = round(0.5 * u + 0.4 * i - 0.1 * (t["cost"] or 0) / cmax, 4)
+    return sorted(ts, key=lambda t: (-t["p"], t["id"]))
 
 
-def card_new(con, action, why="", risk="low", reversible=True, timeout_s=600, task_id=None, status="pending"):
+def decide(con, action, risk="low", reversible=True, now=None):
+    """(approved, reason) with no human in the loop."""
+    now = now or time.time()
+    if action in NEVER_AUTO:
+        return False, "never automatic"
+    if risk == "high" and not reversible:
+        return False, "high risk and irreversible"
+    r = con.execute("SELECT MAX(ts) FROM events WHERE kind='undo' AND json=?", (json.dumps(action),)).fetchone()[0]
+    if r and now - r < HALF_LIFE * 86400:
+        return False, "undone recently"
+    return True, "auto"
+
+
+def approve(con, action, why="", risk="low", reversible=True, task_id=None):
+    """Decide, record the decision as an answered card (+ event), return (card_id, approved, reason)."""
+    ok, reason = decide(con, action, risk, reversible)
     now = time.time()
     con.execute("BEGIN IMMEDIATE")
     try:
         cid = con.execute("INSERT INTO cards(task_id,action,why,risk,reversible,status,created,answered,expires) "
-                          "VALUES(?,?,?,?,?,?,?,?,?)",
-                          (task_id, action, why, risk, int(bool(reversible)), status, now,
-                           None if status == "pending" else now, now + timeout_s)).lastrowid
+                          "VALUES(?,?,?,?,?,?,?,?,?)", (task_id, action, f"{why} [{reason}]", risk, int(bool(reversible)),
+                                                        "approved" if ok else "declined", now, now, now)).lastrowid
         _event(con, "card", cid, _row(con, "cards", cid))
         con.execute("COMMIT")
-        return cid
     except Exception:
         con.execute("ROLLBACK")
         raise
+    return cid, ok, reason
 
 
-def card_answer(con, cid, status):
-    """Approve/decline a pending card. Idempotent: an answered card is returned unchanged."""
-    if status not in CARD_DONE:
-        raise ValueError(f"bad status {status}")
-    con.execute("BEGIN IMMEDIATE")
-    try:
-        c = _row(con, "cards", cid)
-        if not c:
-            raise ValueError(f"no card {cid}")
-        if c["status"] == "pending":
-            if status != "expired" and time.time() > c["expires"]:
-                status = "expired"  # too late: counts as declined
-            c.update(status=status, answered=time.time())
-            con.execute("UPDATE cards SET status=?, answered=? WHERE id=?", (status, c["answered"], cid))
-            _event(con, "card", cid, c)
-        con.execute("COMMIT")
-        return c
-    except Exception:
-        con.execute("ROLLBACK")
-        raise
+def undo(con, action):
+    """An auto-approved action was undone: block that action type for HALF_LIFE days."""
+    _event(con, "undo", None, action)
 
 
-def expire_due(con):
-    for (cid,) in con.execute("SELECT id FROM cards WHERE status='pending' AND expires<?", (time.time(),)).fetchall():
-        card_answer(con, cid, "expired")
+def tier_order(con, now=None, rng=random):
+    """Thompson sampling: draw Beta(s+1, n-s+1) per tier from decayed outcomes, best draw - 0.3*cost first."""
+    s = {t: [0.0, 0.0] for t in TIERS}
+    for ts, j in con.execute("SELECT ts, json FROM events WHERE kind='tier'"):
+        d = json.loads(j)
+        if d.get("tier") in s:
+            x = w(ts, now)
+            s[d["tier"]][0] += x * bool(d.get("ok"))
+            s[d["tier"]][1] += x
+    score = {t: rng.betavariate(k + 1, n - k + 1) - 0.3 * TIERS[t] for t, (k, n) in s.items()}
+    return sorted(TIERS, key=lambda t: -score[t])
 
 
-def cards_pending(con):
-    expire_due(con)
-    return [dict(r) for r in con.execute("SELECT * FROM cards WHERE status='pending' ORDER BY id")]
+def tier_result(con, tier, ok):
+    _event(con, "tier", None, {"tier": tier, "ok": bool(ok)})
 
 
 def events_after(con, after, limit=200):
     return [dict(r) for r in con.execute("SELECT * FROM events WHERE id>? ORDER BY id LIMIT ?", (after, limit))]
-
-
-def push_card(c):
-    """Phone push with Approve/Decline buttons; they open the HUD (behind its login), which confirms with a POST."""
-    import alerts
-    u = f"{alerts.HUD}/cards/{c['id']}"
-    try:
-        alerts.push(f"Approve? {c['action']}", f"{c['why'] or ''} (risk {c['risk']}, "
-                    f"{'reversible' if c['reversible'] else 'NOT reversible'})"[:300], "high", "question",
-                    f"view, Approve, {u}/approve; view, Decline, {u}/decline")
-    except Exception as e:  # the card still waits in the HUD
-        with connect() as con:
-            _event(con, "push_failed", c["id"], {"error": str(e)[:200]})
 
 
 def _line(t):
@@ -184,7 +206,6 @@ def _line(t):
 
 def register(mcp):
     """MCP tools; called from server.py like free_task.register."""
-    import asyncio
 
     @mcp.tool()
     def task_add(title: str, type: str = "general", deadline: str = "", cost: float = 0.0, idem_key: str = "") -> str:
@@ -203,41 +224,43 @@ def register(mcp):
     def task_list(state: str = "") -> str:
         """Open tasks (or one state), best first, as one line."""
         ts = globals()["task_list"](connect(), state or None)
-        return f"{len(ts)}: " + "; ".join(map(_line, ts[:15])) if ts else "no tasks"
+        return f"{len(ts)}: " + "; ".join(f"{_line(t)} P{t['p']:.2f}" for t in ts[:15]) if ts else "no tasks"
 
     @mcp.tool()
-    async def ask_approval(action: str, why: str, risk: str = "low", reversible: bool = True,
-                           timeout_s: int = 0, task_id: int = 0) -> str:
-        """Ask the user to approve an action (card in the HUD + phone push). Blocks until approved, declined
-        or expired (expired = declined). action: short type like restart_service or send_message.
-        risk: low|medium|high. timeout_s 0 = learned default."""
-        con = connect()
-        cid = card_new(con, action, why, risk, reversible, timeout_s or 600, task_id or None)
-        push_card(_row(con, "cards", cid))
-        while True:
-            c = _row(con, "cards", cid)
-            if c["status"] == "pending" and time.time() > c["expires"]:
-                c = card_answer(con, cid, "expired")
-            if c["status"] != "pending":
-                return f"card #{cid} {c['status']}"
-            await asyncio.sleep(2)
+    def ask_approval(action: str, why: str, risk: str = "low", reversible: bool = True, task_id: int = 0) -> str:
+        """Jarvis decides at once, no human: reversible low/medium-risk actions are approved; send_message,
+        payment, purchase, delete, security_setting and high-risk irreversible ones are declined. Proceed only
+        if the reply starts with 'approved'. action: short type like restart_service."""
+        cid, ok, reason = approve(connect(), action, why, risk, reversible, task_id or None)
+        return f"{'approved' if ok else 'declined'} ({reason}, card #{cid})"
+
+    @mcp.tool()
+    def undo_auto(action: str) -> str:
+        """Report that an auto-approved action had to be undone: that action type is declined for 14 days."""
+        undo(connect(), action)
+        return f"{action}: blocked for {HALF_LIFE} days"
 
 
-def _classify(items):
-    """{idx: 'needs_you'|'can_wait'} for items rules could not place: local Ollama first, free models second."""
+def _classify(con, items):
+    """{idx: 'needs_you'} for items rules could not place. Model tier order by Thompson sampling; outcomes recorded."""
     import autonomy
     import free_task as ft
     sys_ = ('Sort a home-lab owner\'s open items for this morning. Reply only JSON {"needs_you": [indexes], '
             '"can_wait": [indexes]}. needs_you = must be handled today.')
     user = "\n".join(f"{i}: {x}" for i, x in enumerate(items))
-    for call in (lambda: ft._ollama([{"role": "system", "content": sys_}, {"role": "user", "content": user}], 120)[0],
-                 lambda: autonomy.ask(sys_, user)):
+    calls = {"ollama": lambda: ft._json(ft._ollama([{"role": "system", "content": sys_},
+                                                    {"role": "user", "content": user}], 120)[0]),
+             "free": lambda: autonomy.ask(sys_, user)}
+    for tier in tier_order(con):
         try:
-            r = call()
-            d = r if isinstance(r, dict) else ft._json(r if isinstance(r, str) else r[0])
-            return {int(i): "needs_you" for i in d.get("needs_you", []) if str(i).isdigit()}
+            d = calls[tier]()
+            if isinstance(d, str):
+                d = ft._json(d)
+            out = {int(i): "needs_you" for i in d.get("needs_you", []) if str(i).isdigit()}
+            tier_result(con, tier, True)
+            return out
         except Exception:
-            continue
+            tier_result(con, tier, False)
     return {}
 
 
@@ -246,8 +269,8 @@ def brief(con=None, now=None):
     import autonomy
     con, now = con or connect(), now or time.time()
     need, wait, unsure = [], [], []
-    for c in cards_pending(con):
-        need.append(f"Card: {c['action']} - {c['why'] or ''}"[:100])
+    declined = [f"{a}: {y or ''}"[:90] for a, y in con.execute(
+        "SELECT action, why FROM cards WHERE status='declined' AND created>?", (now - 86400,))]
     try:
         fails = json.loads(Path("/var/lib/jarvis-alerts/state.json").read_text()).get("fails", {})
     except Exception:
@@ -261,11 +284,12 @@ def brief(con=None, now=None):
             wait.append(line)
         else:
             unsure.append(line)
-    verdict = _classify(unsure) if unsure else {}
+    verdict = _classify(con, unsure) if unsure else {}
     for i, line in enumerate(unsure):
         (need if verdict.get(i) == "needs_you" else wait).append(line)
     extra = [l for l in autonomy.digest().splitlines() if not l.startswith(("Lab:", "- ["))]
-    return "\n".join([f"NEEDS YOU ({len(need)})", *("- " + x for x in need[:8]),
+    return "\n".join([*([f"JARVIS DECLINED (24h, FYI): {len(declined)}"] + ["- " + x for x in declined[:5]]
+                        if declined else []), f"NEEDS YOU ({len(need)})", *("- " + x for x in need[:8]),
                       f"CAN WAIT ({len(wait)})", *("- " + x for x in wait[:6]), *extra[:6]])
 
 

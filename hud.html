@@ -66,8 +66,8 @@ select.nb option{color:#000}
 <div id="toast"></div>
 <dialog id="plug"><h3 id="pname"></h3><pre id="pcode"></pre><div class="acts"><button class="nb" id="pclose">Close</button><button class="nb stop" id="preject">Reject</button><button class="nb" id="papprove">Approve and install</button></div></dialog>
 <dialog id="factd"><h3 id="fhead">Glasses memory: save this fact?</h3><pre id="ftext"></pre><div class="acts"><button class="nb" id="fclose">Later</button><button class="nb stop" id="fno">Discard</button><button class="nb" id="fok">Save</button></div></dialog>
-<dialog id="board"><h3>Cards</h3><div id="cardl"></div><h3>Board</h3><div id="cols"></div><div class="acts"><button class="nb" id="bclose">Close</button></div></dialog>
-<style>#board{max-width:96vw;width:900px}#cols{display:flex;gap:10px;overflow-x:auto}#cols>div{flex:1;min-width:130px}#cols h4{font-size:12px;color:var(--mute);margin:6px 0}#cols p,#cardl p{font-size:13px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08)}#cardl button{margin-left:6px}</style>
+<dialog id="board"><h3>Jarvis decisions</h3><div id="cardl"></div><h3>Board</h3><div id="cols"></div><div class="acts"><button class="nb" id="bclose">Close</button></div></dialog>
+<style>#board{max-width:96vw;width:900px}#cols{display:flex;gap:10px;overflow-x:auto}#cols>div{flex:1;min-width:130px}#cols h4{font-size:12px;color:var(--mute);margin:6px 0}#cols p,#cardl p{font-size:13px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08)}</style>
 <div id="boot"><b>JARVIS</b></div>
 <script type="module">
 import * as THREE from "three";
@@ -397,16 +397,12 @@ $("kill").addEventListener("click", async () => { if (!confirm("Stop everything 
   const T = {}, C = {}, COLS = ["new", "working", "needs_you", "parked", "done", "failed"], el = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   function draw() {
-    const pend = Object.values(C).filter(c => c.status === "pending");
-    el("boardbtn").textContent = pend.length ? `Board · ${pend.length} card${pend.length > 1 ? "s" : ""}` : "Board";
-    el("cardl").innerHTML = pend.map(c => `<p><b>${esc(c.action)}</b> ${esc(c.why)} <small>(${esc(c.risk)}${c.reversible ? "" : ", not reversible"})</small>
-      <button class="nb" data-c="${c.id}" data-v="approve">Approve</button><button class="nb stop" data-c="${c.id}" data-v="decline">Decline</button></p>`).join("") || "<p>No pending cards.</p>";
+    const dec = Object.values(C).sort((a, b) => b.id - a.id).slice(0, 20);
+    el("cardl").innerHTML = dec.map(c => `<p><b>${esc(c.status)}</b> ${esc(c.action)} <small>${esc(c.why)}</small></p>`).join("") || "<p>No decisions yet.</p>";
     const ts = Object.values(T).sort((a, b) => (b.p ?? 0) - (a.p ?? 0) || a.id - b.id);
     el("cols").innerHTML = COLS.map(s => `<div><h4>${s.replace("_", " ")}</h4>${ts.filter(t => t.state === s).slice(-30)
       .map(t => `<p>${esc(t.title)}${t.p != null ? ` <small>P ${t.p.toFixed(2)}</small>` : ""}</p>`).join("")}</div>`).join("");
   }
-  el("cardl").onclick = e => { const b = e.target.closest("button[data-c]"); if (!b) return;
-    b.disabled = true; fetch(`/cards/${b.dataset.c}/${b.dataset.v}`, { method: "POST" }).catch(() => (b.disabled = false)); };
   el("boardbtn").onclick = () => el("board").showModal();
   el("bclose").onclick = () => el("board").close();
   const es = new EventSource("/feed?after=0");  // the browser resumes from Last-Event-ID on reconnect
