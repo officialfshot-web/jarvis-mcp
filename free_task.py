@@ -98,6 +98,25 @@ WHERE_PY = ("import pygetwindow as _w,time\ndef _where():\n t=str(_w.getActiveWi
             ".EditControl(searchDepth=15,Name='Address and search bar')\n"
             "  u=e.GetValuePattern().Value if e.Exists(0.5,0.1) else ''\n except Exception: pass\n"
             " return t+(' | '+u if u else '')\n")
+# prints the front window title and the named on-screen controls of the front window + taskbar as
+# [name, x, y] with x,y the center on a 0-1000 scale (normalized by UIA's own screen size, so DPI scaling cancels)
+UIA_LIST_PY = ("import uiautomation as a,json,time\n"
+               "K={'ButtonControl','HyperlinkControl','EditControl','MenuItemControl','ListItemControl','CheckBoxControl',"
+               "'TabItemControl','ComboBoxControl','RadioButtonControl','TreeItemControl','SplitButtonControl','TextControl'}\n"
+               "SW,SH=a.GetScreenSize()\n"
+               "def walk(root,budget):\n t0=time.time();out=[]\n"
+               " for c,_ in a.WalkControl(root,maxDepth=80):\n"
+               "  if time.time()-t0>budget: break\n"
+               "  try:\n   n=(c.Name or '').strip()\n"
+               "   if c.ControlTypeName in K and n and not c.IsOffscreen:\n"
+               "    r=c.BoundingRectangle\n"
+               "    if r.right>r.left and r.bottom>r.top: out.append([n[:60],round((r.left+r.right)/2/SW*1000),round((r.top+r.bottom)/2/SH*1000)])\n"
+               "  except Exception: pass\n return out\n"
+               "import pygetwindow as _w;print('TITLE:'+str(_w.getActiveWindowTitle()))\n"  # same source as locate's later check
+               "fg=a.ControlFromHandle(a.GetForegroundWindow())\n"
+               "els=walk(fg,2.5);tb=a.PaneControl(searchDepth=1,ClassName='Shell_TrayWnd')\n"
+               "if tb.Exists(0,0): els+=walk(tb,0.8)\n"
+               "print('UIA:'+json.dumps(els[:250]))\n")
 UI_PY = ("import pyautogui as g,sys,ctypes;U=ctypes.windll.user32;U.OpenInputDesktop.restype=ctypes.c_void_p;"
          "U.SwitchDesktop.argtypes=[ctypes.c_void_p];_d=U.OpenInputDesktop(0,0,256);"
          "_d and U.SwitchDesktop(_d) or (print('failed: the PC is locked, sign in on the Lenovo first'),sys.exit(1));"
@@ -970,15 +989,36 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             return pyui(f"g.hotkey(*{keys!r});print('pressed')")
         # locate: screenshot -> Gemini vision -> 0-1000 coords, then remember window + what the spot looks like
         SEEN.clear()
-        before = front()
-        r = pc("/screenshot", {"width": 1280}, timeout=20)
-        if "error" in r:
-            return False, r["error"]
         what = str(step.get("what", ""))
-        try:
-            res = _locate(r["image_b64"], what)
-        except Exception as e:
-            return False, f"locate failed: {str(e)[:150]}"
+        # 1st: named controls (UI Automation) + Groq picks one: exact position, ~2 s, no vision quota.
+        # Measured on 9 taskbar targets: 9/9 vs Gemini Flash-Lite vision 1/9 (Flash: 16 s, 20 calls/day).
+        t0, res, before = time.time(), "", ""
+        ok, out = pyui(UIA_LIST_PY, 20)
+        m = re.search(r"TITLE:(.*)", out)
+        before = m.group(1).strip() if m else front()
+        m = re.search(r"UIA:(.*)", out)
+        els = json.loads(m.group(1)) if m else []
+        if els:
+            try:
+                lst = "\n".join(f"{i}: {e[0]}" for i, e in enumerate(els))
+                txt, _, tok = _groq([{"role": "user", "content": f"UI elements on screen:\n{lst}\n\nWhich one is: {what}? "
+                                      "Reply ONLY JSON {\"i\": <index, or -1 if none clearly fits>}"}], 10, True, 200, 0.0)
+                _count("groq", tokens=tok)
+                i = int(_json(txt).get("i", -1))
+                if 0 <= i < len(els):
+                    res = f"x={els[i][1]} y={els[i][2]}"
+                    _log(f"[uia-locate] {what[:50]!r} -> {els[i][0]!r} {res} ({len(els)} controls, {time.time() - t0:.1f}s)")
+            except Exception as e:
+                _log(f"[uia-locate] {what[:50]!r} failed: {str(e)[:100]}")
+        if not res:  # no named control fits (games, canvases, images): vision
+            _log(f"[uia-locate] {what[:50]!r} -> vision ({len(els)} controls)")
+            r = pc("/screenshot", {"width": 1280}, timeout=20)
+            if "error" in r:
+                return False, r["error"]
+            try:
+                res = _locate(r["image_b64"], what)
+            except Exception as e:
+                return False, f"locate failed: {str(e)[:150]}"
         m = re.match(r"x=(\d+) y=(\d+)", res)
         if not m:
             return False, f"{res}\nfront window: {before}"
