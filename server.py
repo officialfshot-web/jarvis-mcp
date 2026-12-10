@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -652,6 +653,18 @@ def glasses_status() -> str:
     return "\n".join(lines)
 
 
+_WARM_AT = [0.0]
+
+
+def _warm_vision() -> None:
+    """Frames are arriving: make sure the glasses vision model is loaded before the user asks (at most every 30 s)."""
+    mod = PLUGIN_MODS.get("glasses_vision")
+    if not hasattr(mod, "warm") or time.time() - _WARM_AT[0] < 30:
+        return  # plugin without warm(), or checked recently
+    _WARM_AT[0] = time.time()
+    threading.Thread(target=mod.warm, daemon=True).start()
+
+
 async def _save_frame(scope, receive, send, src):
     """Glasses test app: keep only the newest JPEG (overwrite, no history), one log line per frame."""
     body = bytearray()
@@ -668,6 +681,7 @@ async def _save_frame(scope, receive, send, src):
     tmp.write_bytes(body)
     tmp.replace(FRAME)  # atomic, so a reader never sees half a frame
     log.info("FRAME %s %d bytes", src, len(body))
+    _warm_vision()
     await JSONResponse({"ok": True, "bytes": len(body)})(scope, receive, send)
 
 

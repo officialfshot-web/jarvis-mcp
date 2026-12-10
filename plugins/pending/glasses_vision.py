@@ -13,11 +13,11 @@ LOCAL = "http://127.0.0.1:11434"   # VM Ollama, embeddings only
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
 STATE = Path("/home/jarvis/work/glasses/vision_state.json")
 FAST, DETAIL = "moondream", "qwen2.5vl:3b"
-# moondream (Ollama 0.21) returns an empty answer to most direct questions (1 of 12 in a test) but describes a frame
-# reliably in ~0.5-1 s. So the fast path is two steps: moondream describes, this text model answers from the description.
-ANSWER = "dolphin-llama3:8b"
-ANSWER_SYS = ("You answer questions about what the user's smart glasses see. Use ONLY this description of the current "
-              "camera view; if it doesn't say, answer 'I can't tell from here.' One short sentence.")
+# Measured 10 Dec 2026 on the Victus (16 GB RAM, 4 GB GPU): qwen2.5vl warm answers in 0.8-1.1 s, but a cold load takes
+# ~120 s; moondream (GPU) returns an empty answer to 11 of 12 direct questions yet describes a frame in ~0.5-1 s.
+# Both fit loaded together (10.2 GB RAM + 1 GB VRAM). So: questions go to a WARM qwen; frames arriving warm it up;
+# while it loads, moondream's description answers at once instead of making the user wait ~2 minutes.
+_warming = threading.Lock()
 ALPHA, GATE_H, GAP, TAU, Z = 0.05, 0.47, 0.15, 0.55, 1.96
 _lock = threading.Lock()
 
@@ -194,34 +194,27 @@ def _ask(model, prompt, b64, n=80, kind="look"):
         raise ValueError(f"{model} gave an empty answer")
     return a
 
-def _text(model, prompt, n=60):
-    """Text-only answer from a Victus model (no image)."""
-    h = _health(f"{model}/answer")
-    t0 = time.time()
+def _loaded(model):
+    full = model if ":" in model else model + ":latest"
     try:
-        r = _http(VICTUS, "/api/generate", {"model": model, "prompt": prompt, "stream": False, "keep_alive": -1,
-                                             "options": {"num_predict": n, "temperature": 0}},
-                  provider_timeout(h) if h["n"] >= 5 else 60.0)
+        return full in {m["name"] for m in _http(VICTUS, "/api/ps", timeout=5).get("models", [])}
     except (OSError, ValueError):
-        h["last"] = (h["last"] + [1])[-10:]
-        raise
-    a = r.get("response", "").strip()
-    h["last"] = (h["last"] + [0 if a else 1])[-10:]
-    if not a:
-        raise ValueError(f"{model} gave an empty answer")
-    ema_update(h, time.time() - t0)
-    return a
+        return False
 
-def _fast(question, b64, img_hash):
-    """Two-step look: moondream describes the frame (cached per frame), the text model answers from that."""
-    d = S.get("desc", {})
-    if d.get("hash") != img_hash:
-        d = {"hash": img_hash, "text": _ask(FAST, "Describe this image in detail.", b64, 160, kind="describe")}
-        S["desc"] = d
-    try:
-        return _text(ANSWER, f"{ANSWER_SYS}\nView: {d['text']}\nQuestion: {question}\nAnswer:")
-    except (OSError, ValueError, KeyError):
-        return d["text"]  # the description still answers "what is in front of me"
+def warm():
+    """Load qwen in the background if it isn't (called when a glasses frame arrives). Returns True if already warm."""
+    if _loaded(DETAIL):
+        return True
+    if _warming.acquire(blocking=False):  # one load at a time
+        def load():
+            try:
+                _http(VICTUS, "/api/generate", {"model": DETAIL, "keep_alive": -1}, 180)  # no prompt: load only
+            except (OSError, ValueError):
+                pass
+            finally:
+                _warming.release()
+        threading.Thread(target=load, daemon=True).start()
+    return False
 
 def _embed(text):
     try:
@@ -250,24 +243,32 @@ def look(question="What is in front of me?"):
         key = hashlib.sha1(img).hexdigest() + "|" + question.strip().lower()
         if S.get("cache", {}).get("key") == key:  # loop guard: same frame, same question
             return S["cache"]["answer"] + " (same frame)"
-        first = route(question)
-        order = [first, DETAIL if first == FAST else FAST]
-        if _fail_rate(f"{first}/{'describe' if first == FAST else 'look'}") >= 0.5:  # FAST's own step is the describe
-            order.reverse()  # a failing model drops to the back of the line
         b64, err = base64.b64encode(img).decode(), None
+        warm_now = warm()
+        # warm qwen answers (~1 s, reads text too); cold, moondream describes now while qwen loads in the background
+        # cold: never wait on the ~120 s load inside this request (Cloudflare cuts at 100 s)
+        order = [DETAIL, FAST] if warm_now else [FAST]
         for m in order:
             try:
                 t0 = time.time()
-                a = _fast(question, b64, key.split("|")[0]) if m == FAST else _ask(m, question, b64)
+                if m == FAST:
+                    a = _ask(FAST, "Describe this image.", b64, 120, kind="describe")
+                    if not warm_now:
+                        a = "Quick look while my detailed vision warms up: " + a
+                else:
+                    a = _ask(DETAIL, question + " Answer in one or two sentences.", b64)
             except (OSError, ValueError, KeyError) as e:
                 err = e
                 continue
             stale = f", frame {age:.0f} s old: is the glasses app streaming?" if age > 30 else ""
             ans = f"{a} [{m}, {time.time() - t0:.1f} s{stale}]"
-            S["cache"] = {"key": key, "answer": ans}
+            if m == DETAIL:  # a quick look isn't cached: asking again once qwen is warm gets the full answer
+                S["cache"] = {"key": key, "answer": ans}
             _save()
             return ans
         _save()
+        if not warm_now:
+            return "My vision is warming up on the Victus. Ask again in about two minutes."
         return f"Vision unavailable: the Victus isn't answering ({err}). Is it on, awake and online?"
 
 def watch(rule):

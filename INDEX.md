@@ -232,42 +232,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
-## plugins/active/glasses_vision.py (333 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
-- sigmoid L21-22
-- entropy L24-25
-- wilson_lo L27-31
-- shrink L33-34
-- ema_update L36-47: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
-- provider_timeout L49-50
-- _dot L52-53
-- _centroid L55-60
-- _cos L62-64
-- probe L66-68
-- calibrate L70-90: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
-- probability L92-102: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
-- _feats L114-116
-- _tfidf L120-123
-- route L127-135
-- _load L139-143
-- _save L147-150
-- _http L152-156
-- _health L158-159
-- _fail_rate L161-163
-- _ask L165-190
-- _embed L192-199
-- _frame L201-205
-- look L209-237: Answer a question about the newest glasses frame with the right local 
-- watch L239-266: Check the newest frame for a rule ('a person at the door'). Local math
-- feedback L268-277: Your label for the last watch check of this rule; counts twice as much
-- status L279-292
-- register L294-314
-
-## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
-- _ps L10-28
-- _short L31-39
-- register L42-57
-
-## plugins/pending/glasses_vision.py (367 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+## plugins/active/glasses_vision.py (364 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
 - sigmoid L26-27
 - entropy L29-30
 - wilson_lo L32-36
@@ -289,15 +254,52 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _health L163-164
 - _fail_rate L166-168
 - _ask L170-195
-- _text L197-213: Text-only answer from a Victus model (no image).
-- _fast L215-224: Two-step look: moondream describes the frame (cached per frame), the t
-- _embed L226-233
-- _frame L235-239
-- look L243-271: Answer a question about the newest glasses frame with the right local 
-- watch L273-300: Check the newest frame for a rule ('a person at the door'). Local math
-- feedback L302-311: Your label for the last watch check of this rule; counts twice as much
-- status L313-326
-- register L328-348
+- _loaded L197-202
+- warm L204-217: Load qwen in the background if it isn't (called when a glasses frame a
+- _embed L219-226
+- _frame L228-232
+- look L236-268: Answer a question about the newest glasses frame with the right local 
+- watch L270-297: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L299-308: Your label for the last watch check of this rule; counts twice as much
+- status L310-323
+- register L325-345
+
+## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
+- _ps L10-28
+- _short L31-39
+- register L42-57
+
+## plugins/pending/glasses_vision.py (368 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+- sigmoid L26-27
+- entropy L29-30
+- wilson_lo L32-36
+- shrink L38-39
+- ema_update L41-52: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
+- provider_timeout L54-55
+- _dot L57-58
+- _centroid L60-65
+- _cos L67-69
+- probe L71-73
+- calibrate L75-95: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
+- probability L97-107: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
+- _feats L119-121
+- _tfidf L125-128
+- route L132-140
+- _load L144-148
+- _save L152-155
+- _http L157-161
+- _health L163-164
+- _fail_rate L166-168
+- _ask L170-195
+- _loaded L197-202
+- warm L204-217: Load qwen in the background if it isn't (called when a glasses frame a
+- _embed L219-226
+- _frame L228-232
+- look L236-272: Answer a question about the newest glasses frame with the right local 
+- watch L274-301: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L303-312: Your label for the last watch check of this rule; counts twice as much
+- status L314-327
+- register L329-349
 
 ## recipematch.py (124 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
 - _norm L29-30
@@ -308,50 +310,51 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (913 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
-- _path L61-63
-- _clip L66-67
-- _log_err L75-83: Append the full error to the log; return the log path for the short me
-- _tail L86-88
-- _lean_fail L91-98: Short report for a failed command: tails of stdout/stderr, full text l
-- _safe L101-122: Catch any crash in a tool and return a one-line error instead of a hug
-- _safe_tool L128-132
-- run_command L139-154: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
-- read_file L158-163: Read a text file (relative paths are inside ~/work). Reads max_lines f
-- write_file L167-178: Write (or append to) a text file, creating parent folders. Relative pa
-- list_dir L182-185: List a directory (default ~/work). Folders end with '/'.
-- _use_pc L195-198
-- _pc L204-223
-- _pc_ok L229-230
-- pc_screenshot L234-244: Take a screenshot of the user's Windows PC (primary screen). Screensho
-- pc_click L248-251: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
-- pc_type L255-258: Type text on the user's PC into whatever has focus (click the field fi
-- pc_key L262-265: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
-- pc_scroll L269-272: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
-- pc_run_powershell L276-285: Run a PowerShell command on the user's Windows PC as the logged-in use
-- _mission L294-298
-- _feed_tail L301-310
-- lab_status L314-374: One short summary of the whole lab: VM health, Jarvis services, Proxmo
-- publish_app L378-382: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
-- list_apps L386-389: List apps published at *.<domain>.
-- unpublish_app L393-396: Take a published app offline (the app keeps running on the VM).
-- stop_everything L400-410: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
-- _stop_mission L413-421
-- _load_plugins L448-464: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L483-488
-- guarded L491-533: Reject requests from outside Anthropic's ranges, or without the right 
-- _glasses_seen L541-550
-- _ago L553-557
-- _glasses_repo L563-606: The glasses app's GitHub state: newest commit on main and the other br
-- glasses_status L610-652: Meta glasses: is the app talking to Jarvis, what it last did, vision m
-- _save_frame L655-671: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L674-693: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L706-765: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L790-794
-- _remember L802-814
-- chat_reply L824-855: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L858-873: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L876-909: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+## server.py (927 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+- _path L62-64
+- _clip L67-68
+- _log_err L76-84: Append the full error to the log; return the log path for the short me
+- _tail L87-89
+- _lean_fail L92-99: Short report for a failed command: tails of stdout/stderr, full text l
+- _safe L102-123: Catch any crash in a tool and return a one-line error instead of a hug
+- _safe_tool L129-133
+- run_command L140-155: Run a bash command on the Jarvis VM (as user 'jarvis'). Returns exit c
+- read_file L159-164: Read a text file (relative paths are inside ~/work). Reads max_lines f
+- write_file L168-179: Write (or append to) a text file, creating parent folders. Relative pa
+- list_dir L183-186: List a directory (default ~/work). Folders end with '/'.
+- _use_pc L196-199
+- _pc L205-224
+- _pc_ok L230-231
+- pc_screenshot L235-245: Take a screenshot of the user's Windows PC (primary screen). Screensho
+- pc_click L249-252: Click on the user's PC at (x, y) in pc_screenshot image pixels. button
+- pc_type L256-259: Type text on the user's PC into whatever has focus (click the field fi
+- pc_key L263-266: Press a key or shortcut on the user's PC, e.g. 'enter', 'esc', 'ctrl+c
+- pc_scroll L270-273: Scroll at (x, y) in pc_screenshot pixels. amount: notches, positive = 
+- pc_run_powershell L277-286: Run a PowerShell command on the user's Windows PC as the logged-in use
+- _mission L295-299
+- _feed_tail L302-311
+- lab_status L315-375: One short summary of the whole lab: VM health, Jarvis services, Proxmo
+- publish_app L379-383: Put an app running on the Jarvis VM (listening on 127.0.0.1:<port>, po
+- list_apps L387-390: List apps published at *.<domain>.
+- unpublish_app L394-397: Take a published app offline (the app keeps running on the VM).
+- stop_everything L401-411: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
+- _stop_mission L414-422
+- _load_plugins L449-465: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L484-489
+- guarded L492-534: Reject requests from outside Anthropic's ranges, or without the right 
+- _glasses_seen L542-551
+- _ago L554-558
+- _glasses_repo L564-607: The glasses app's GitHub state: newest commit on main and the other br
+- glasses_status L611-653: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _warm_vision L659-665: Frames are arriving: make sure the glasses vision model is loaded befo
+- _save_frame L668-685: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L688-707: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L720-779: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _memory L804-808
+- _remember L816-828
+- chat_reply L838-869: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L872-887: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L890-923: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
