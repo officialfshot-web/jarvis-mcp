@@ -18,6 +18,9 @@ FAST, DETAIL = "moondream", "qwen2.5vl:3b"
 # Both fit loaded together (10.2 GB RAM + 1 GB VRAM). So: questions go to a WARM qwen; frames arriving warm it up;
 # while it loads, moondream's description answers at once instead of making the user wait ~2 minutes.
 _warming = threading.Lock()
+# num_thread 4: leave CPU for the Victus's Jarvis agent. num_gpu 0: qwen runs on the CPU anyway (10 GB, 4 GB GPU), and
+# letting it try the GPU evicted moondream, so a cold quick look took 84 s. warm() loads with the same, so no reload.
+DETAIL_OPTS = {"num_thread": 4, "num_gpu": 0}
 ALPHA, GATE_H, GAP, TAU, Z = 0.05, 0.47, 0.15, 0.55, 1.96
 _lock = threading.Lock()
 
@@ -177,7 +180,7 @@ def _ask(model, prompt, b64, n=80, kind="look"):
     timeout = provider_timeout(h) if loaded and h["n"] >= 5 else 150.0  # a cold load takes up to ~90 s
     opts = {"num_predict": n, "temperature": 0.2}
     if model == DETAIL:
-        opts["num_thread"] = 4  # leave CPU for the Victus's Jarvis agent
+        opts.update(DETAIL_OPTS)
     t0 = time.time()
     try:
         r = _http(VICTUS, "/api/generate", {"model": model, "prompt": prompt, "images": [b64], "stream": False,
@@ -208,7 +211,8 @@ def warm():
     if _warming.acquire(blocking=False):  # one load at a time
         def load():
             try:
-                _http(VICTUS, "/api/generate", {"model": DETAIL, "keep_alive": -1}, 180)  # no prompt: load only
+                # no prompt: load only. Options must match _ask's (num_thread), or Ollama reloads the model (~100 s)
+                _http(VICTUS, "/api/generate", {"model": DETAIL, "keep_alive": -1, "options": DETAIL_OPTS}, 180)
             except (OSError, ValueError):
                 pass
             finally:
@@ -246,7 +250,8 @@ def look(question="What is in front of me?"):
         b64, err = base64.b64encode(img).decode(), None
         warm_now = warm()
         # warm qwen answers (~1 s, reads text too); cold, moondream describes now while qwen loads in the background
-        order = [DETAIL, FAST] if warm_now else [FAST, DETAIL]
+        # cold: never wait on the ~120 s load inside this request (Cloudflare cuts at 100 s)
+        order = [DETAIL, FAST] if warm_now else [FAST]
         for m in order:
             try:
                 t0 = time.time()
@@ -261,10 +266,13 @@ def look(question="What is in front of me?"):
                 continue
             stale = f", frame {age:.0f} s old: is the glasses app streaming?" if age > 30 else ""
             ans = f"{a} [{m}, {time.time() - t0:.1f} s{stale}]"
-            S["cache"] = {"key": key, "answer": ans}
+            if m == DETAIL:  # a quick look isn't cached: asking again once qwen is warm gets the full answer
+                S["cache"] = {"key": key, "answer": ans}
             _save()
             return ans
         _save()
+        if not warm_now:
+            return "My vision is warming up on the Victus. Ask again in about two minutes."
         return f"Vision unavailable: the Victus isn't answering ({err}). Is it on, awake and online?"
 
 def watch(rule):

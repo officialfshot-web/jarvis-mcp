@@ -232,74 +232,42 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
-## plugins/active/glasses_vision.py (364 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
-- sigmoid L26-27
-- entropy L29-30
-- wilson_lo L32-36
-- shrink L38-39
-- ema_update L41-52: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
-- provider_timeout L54-55
-- _dot L57-58
-- _centroid L60-65
-- _cos L67-69
-- probe L71-73
-- calibrate L75-95: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
-- probability L97-107: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
-- _feats L119-121
-- _tfidf L125-128
-- route L132-140
-- _load L144-148
-- _save L152-155
-- _http L157-161
-- _health L163-164
-- _fail_rate L166-168
-- _ask L170-195
-- _loaded L197-202
-- warm L204-217: Load qwen in the background if it isn't (called when a glasses frame a
-- _embed L219-226
-- _frame L228-232
-- look L236-268: Answer a question about the newest glasses frame with the right local 
-- watch L270-297: Check the newest frame for a rule ('a person at the door'). Local math
-- feedback L299-308: Your label for the last watch check of this rule; counts twice as much
-- status L310-323
-- register L325-345
+## plugins/active/glasses_vision.py (372 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+- sigmoid L29-30
+- entropy L32-33
+- wilson_lo L35-39
+- shrink L41-42
+- ema_update L44-55: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
+- provider_timeout L57-58
+- _dot L60-61
+- _centroid L63-68
+- _cos L70-72
+- probe L74-76
+- calibrate L78-98: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
+- probability L100-110: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
+- _feats L122-124
+- _tfidf L128-131
+- route L135-143
+- _load L147-151
+- _save L155-158
+- _http L160-164
+- _health L166-167
+- _fail_rate L169-171
+- _ask L173-198
+- _loaded L200-205
+- warm L207-221: Load qwen in the background if it isn't (called when a glasses frame a
+- _embed L223-230
+- _frame L232-236
+- look L240-276: Answer a question about the newest glasses frame with the right local 
+- watch L278-305: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L307-316: Your label for the last watch check of this rule; counts twice as much
+- status L318-331
+- register L333-353
 
 ## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L10-28
 - _short L31-39
 - register L42-57
-
-## plugins/pending/glasses_vision.py (368 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
-- sigmoid L26-27
-- entropy L29-30
-- wilson_lo L32-36
-- shrink L38-39
-- ema_update L41-52: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
-- provider_timeout L54-55
-- _dot L57-58
-- _centroid L60-65
-- _cos L67-69
-- probe L71-73
-- calibrate L75-95: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
-- probability L97-107: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
-- _feats L119-121
-- _tfidf L125-128
-- route L132-140
-- _load L144-148
-- _save L152-155
-- _http L157-161
-- _health L163-164
-- _fail_rate L166-168
-- _ask L170-195
-- _loaded L197-202
-- warm L204-217: Load qwen in the background if it isn't (called when a glasses frame a
-- _embed L219-226
-- _frame L228-232
-- look L236-272: Answer a question about the newest glasses frame with the right local 
-- watch L274-301: Check the newest frame for a rule ('a person at the door'). Local math
-- feedback L303-312: Your label for the last watch check of this rule; counts twice as much
-- status L314-327
-- register L329-349
 
 ## recipematch.py (124 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
 - _norm L29-30
@@ -310,7 +278,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (927 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (985 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -341,22 +309,23 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _stop_mission L414-422
 - _load_plugins L449-465: Load approved plugins only: each file's sha256 must match what the HUD
 - _ip_allowed L484-489
-- guarded L492-534: Reject requests from outside Anthropic's ranges, or without the right 
-- _glasses_seen L542-551
-- _ago L554-558
-- _glasses_repo L564-607: The glasses app's GitHub state: newest commit on main and the other br
-- glasses_status L611-653: Meta glasses: is the app talking to Jarvis, what it last did, vision m
-- _warm_vision L659-665: Frames are arriving: make sure the glasses vision model is loaded befo
-- _save_frame L668-685: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L688-707: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L720-779: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L804-808
-- _remember L816-828
-- chat_reply L838-869: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L872-887: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L890-923: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- guarded L492-544: Reject requests from outside Anthropic's ranges, or without the right 
+- _glasses_seen L552-561
+- _ago L564-568
+- _glasses_repo L574-617: The glasses app's GitHub state: newest commit on main and the other br
+- glasses_status L621-663: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _warm_vision L669-675: Frames are arriving: make sure the glasses vision model is loaded befo
+- _save_frame L678-695: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L698-717: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L730-789: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _job_start L796-837: POST /job: same body as /gesture, but answers at once with an id; GET 
+- _memory L862-866
+- _remember L874-886
+- chat_reply L896-927: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L930-945: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L948-981: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
-## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
+## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
 - status L72-79
 

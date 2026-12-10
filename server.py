@@ -511,6 +511,16 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _gesture(scope, receive, send, src)
             return
+        if scope["path"] == "/job" and scope["method"] == "POST" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await _job_start(scope, receive, send, src)
+            return
+        if scope["path"].startswith("/job/") and scope["method"] == "GET" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            j = GLASSES_JOBS.get(scope["path"][5:])
+            await JSONResponse({k: v for k, v in j.items() if k != "t"} if j else {"error": "no such job"},
+                               status_code=200 if j else 404)(scope, receive, send)
+            return
         if scope["path"] == "/lab" and scope["method"] == "GET" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await JSONResponse(await asyncio.to_thread(_lab_up))(scope, receive, send)
@@ -536,7 +546,7 @@ async def guarded(scope, receive, send):
 
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
 GLASSES_SEEN = FRAME.with_name("seen.json")  # last time the glasses app hit each endpoint (epoch seconds)
-GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat"}
+GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat", "/job"}
 
 
 def _glasses_seen(kind: str, app: str = "") -> None:
@@ -777,6 +787,54 @@ async def _gesture(scope, receive, send, src):
     log.info("GESTURE %s %s%s -> %s %s", src, g, f" {call[1]['dx']},{call[1]['dy']}" if g == "move" else "",
              "ok" if "error" not in r else "fail", r.get("error", ""))
     await JSONResponse({"ok": "error" not in r, "key": g, "error": r.get("error"), "result": r.get("result")})(scope, receive, send)
+
+
+GLASSES_JOBS: dict = {}  # job id -> {"state": running|done|failed, "result": /gesture's reply, "t": start time}
+_JOB_TASKS: set = set()  # keeps background tasks referenced until they finish
+
+
+async def _job_start(scope, receive, send, src):
+    """POST /job: same body as /gesture, but answers at once with an id; GET /job/<id> reports the outcome.
+    Each request is short, so PC jobs longer than Cloudflare's 100 s cut no longer fail."""
+    body = bytearray()
+    async for chunk in Request(scope, receive).stream():
+        body += chunk
+        if len(body) > 200:
+            await JSONResponse({"error": "too long"}, status_code=413)(scope, receive, send)
+            return
+    now = time.time()
+    for k in [k for k, v in GLASSES_JOBS.items() if now - v["t"] > 3600]:
+        del GLASSES_JOBS[k]  # results are kept for an hour
+    if sum(v["state"] == "running" for v in GLASSES_JOBS.values()) >= 3:
+        await JSONResponse({"error": "busy: 3 jobs already running"}, status_code=429)(scope, receive, send)
+        return
+    jid = secrets.token_hex(8)
+    GLASSES_JOBS[jid] = {"id": jid, "state": "running", "t": now}
+    out = {"body": b""}
+
+    async def replay():
+        return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+    async def capture(msg):
+        if msg["type"] == "http.response.start":
+            out["status"] = msg["status"]
+        elif msg["type"] == "http.response.body":
+            out["body"] += msg.get("body", b"")
+
+    async def go():
+        try:
+            await _gesture(scope, replay, capture, src)  # reuses all of /gesture's validation and limits
+            r = json.loads(out["body"] or b"{}")
+            ok = out.get("status", 500) < 400 and r.get("ok", False)
+        except Exception as e:  # noqa: BLE001 - a job must always end, never stay "running"
+            r, ok = {"ok": False, "error": str(e)[:200]}, False
+        GLASSES_JOBS[jid].update(state="done" if ok else "failed", result=r)
+        log.info("JOB %s %s %s", src, jid, GLASSES_JOBS[jid]["state"])
+
+    task = asyncio.create_task(go())
+    _JOB_TASKS.add(task)
+    task.add_done_callback(_JOB_TASKS.discard)
+    await JSONResponse({"id": jid, "state": "running"}, status_code=202)(scope, receive, send)
 
 
 CHAT_SYSTEM = (

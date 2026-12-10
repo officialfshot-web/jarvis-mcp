@@ -86,4 +86,18 @@ if glasses:
     got = status("/frame", b"\xff\xd8" + bytes(2_100_000), {"Content-Type": "image/jpeg"})
     if got != 413:
         print(f"oversized frame not refused: HTTP {got}"); sys.exit(1)
+    # start-and-check jobs: an invalid gesture starts a job (202) that ends "failed" without touching the PC
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/job", data=b'{"gesture": "smoke-test-nothing"}', method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {glasses}"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        jid = json.load(r)["id"]
+    for _ in range(20):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/job/{jid}", headers={"Authorization": f"Bearer {glasses}"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            job = json.load(r)
+        if job["state"] != "running":
+            break
+        time.sleep(0.2)
+    if job["state"] != "failed" or "gesture must be" not in str(job.get("result")):
+        print(f"job check failed: {job}"); sys.exit(1)
 print(f"smoke test passed: {len(names)} tools, run_command works")
