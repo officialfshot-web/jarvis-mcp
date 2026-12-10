@@ -975,7 +975,11 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         before = m.group(1).strip() if m else front()
         m = re.search(r"UIA:(.*)", out)
         els = json.loads(m.group(1)) if m else []
-        i, top, lead = uimatch.match(what, els)
+        try:
+            i, top, lead = uimatch.match(what, els)
+        except Exception as e:  # a matcher bug must fail this step, not hang the job thread
+            _log(f"[locate] matcher error: {e!r}")
+            i, top, lead = -1, 0.0, 0.0
         if i >= 0:
             res = f"x={els[i][1]} y={els[i][2]}"
             _log(f"[locate] {what[:50]!r} -> {els[i][0]!r} {res} (score {top}, lead {lead}, {len(els)} controls, {time.time() - t0:.1f}s)")

@@ -64,6 +64,8 @@ def score(what: str, els: list) -> list:
         if not name.strip() or not (0 <= x <= 1000 and 0 <= y <= 1000):
             continue
         nw = [w for w in _words(name) if w not in ("pinned", "running", "window", "1", "2")] or _words(name)
+        if not nw:  # symbol-only names ("•", "…") can't match words
+            continue
         rec = sum(v for d, v in q.items() if any(_hit(d, n) for n in nw)) / sum(q.values())
         prec = sum(any(_hit(n, d) for d in q) for n in nw) / len(nw)
         s = 0.65 * rec + 0.25 * prec + 0.10 * _cos(qg, _grams(name))
@@ -97,4 +99,5 @@ if __name__ == "__main__":  # self-check
     assert match("the speaker icon in the tray", els)[0] == 4
     assert match("the Steam icon on the taskbar", els)[0] == -1
     assert match("the Close button (X)", els)[0] == 5
+    assert match("the Spotify icon", [["•", 1, 1], ["…", 2, 2], ["Spotify", 593, 978]])[0] == 2  # symbol-only names
     print("uimatch self-check ok")
