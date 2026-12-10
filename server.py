@@ -494,7 +494,8 @@ async def guarded(scope, receive, send):
         headers = dict(scope["headers"])
         cf_ip = headers.get(b"cf-connecting-ip", b"").decode()
         src = cf_ip or "local"
-        if GLASSES and scope["path"] in GLASSES_PATHS and secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+        # only real glasses traffic (through Cloudflare) counts as contact, not tests on the VM itself
+        if cf_ip and GLASSES and scope["path"] in GLASSES_PATHS and secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             _glasses_seen(scope["path"].strip("/"))
         # Glasses post from a phone network, so this one path skips the Anthropic-IP check.
         if scope["path"] == "/frame" and scope["method"] == "POST" and GLASSES and \
@@ -582,7 +583,7 @@ def glasses_status() -> str:
         jobs = {}
         for l in rows:
             m = re.search(r"\[(\d{8}-\d{6})\] (START goal='.*asked by voice from their glasses: (.*)'|END \w+ (success|failure))", l)
-            if m and m.group(2):
+            if m and m.group(3):  # a START line (END lines leave the goal group empty)
                 jobs[m.group(1)] = [m.group(3)[:50], None]
             elif m and m.group(1) in jobs:
                 jobs[m.group(1)][1] = m.group(4)
