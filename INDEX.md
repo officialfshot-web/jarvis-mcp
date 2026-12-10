@@ -276,7 +276,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (749 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (771 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -307,14 +307,15 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _stop_mission L409-417
 - _load_plugins L444-460: Load approved plugins only: each file's sha256 must match what the HUD
 - _ip_allowed L479-484
-- guarded L487-522: Reject requests from outside Anthropic's ranges, or without the right 
-- _save_frame L528-544: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L547-566: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L579-638: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L658-662
-- _remember L670-682
-- chat_reply L685-714: Short spoken reply (+ optional PC action) from the free model rotation
-- _chat L717-745: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- guarded L487-526: Reject requests from outside Anthropic's ranges, or without the right 
+- _save_frame L532-548: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L551-570: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L583-642: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _memory L662-666
+- _remember L674-686
+- chat_reply L689-718: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L721-736: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L739-767: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

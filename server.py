@@ -503,6 +503,10 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _gesture(scope, receive, send, src)
             return
+        if scope["path"] == "/lab" and scope["method"] == "GET" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await JSONResponse(await asyncio.to_thread(_lab_up))(scope, receive, send)
+            return
         if scope["path"] == "/chat" and scope["method"] == "POST" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _chat(scope, receive, send, src)
@@ -712,6 +716,24 @@ def chat_reply(messages: list) -> dict:
             errors.append(f"{name}: {str(e)[:80]}")
     return {"reply": "I'm afraid my free models are all unavailable right now, probably their daily limits. "
                      "Built-in commands still work.", "action": None, "error": "; ".join(errors)[:300]}
+
+
+def _lab_up() -> dict:
+    """Glasses lab card: up/down only, nothing else leaves the VM."""
+    import socket
+    def port_open(h, p):
+        try:
+            with socket.create_connection((h, p), timeout=1.5):
+                return True
+        except OSError:
+            return False
+    machines = []
+    for name in PCS:
+        _use_pc(name)
+        machines.append({"name": name.capitalize(), "up": bool(_pc("/ping", {}, timeout=4).get("ok"))})
+    _use_pc("lenovo")
+    machines += [{"name": n.upper(), "up": port_open(*LAB[n])} for n in ("pve1", "pve2")]
+    return {"machines": machines, "checked_at": time.strftime("%H:%M")}
 
 
 async def _chat(scope, receive, send, src):
