@@ -169,12 +169,33 @@ def p_works(name, recipes, stats, now=None):
     return (1 + scale * ps + s) / (2 + scale * (ps + pf) + s + f)
 
 
-def p_right(how, stats, now=None):
-    """Posterior mean P(a near match of this kind picked the right recipe)."""
+def template_evidence(recipes: dict):
+    """(agree, disagree): leave-one-out over the saved recipes. For every pair whose goals differ in one span,
+    does swapping that span in one recipe's steps give exactly the other's? Each pair is a free test of fill-ins.
+    shortcut: O(n^2) on every near-match decision (36 recipes: ~1 ms); cache it if the library passes ~500."""
+    agree = disagree = 0
+    for k1, s1 in recipes.items():
+        if not isinstance(s1, list) or _danger(s1):
+            continue
+        for k2, s2 in recipes.items():
+            sl = k1 != k2 and isinstance(s2, list) and _slot(_norm(k2), _norm(k1))
+            sw = sl and _swap(s1, sl[0], " ".join(sl[1]))
+            if sw:
+                ok = same_steps(sw, s2)
+                agree, disagree = agree + ok, disagree + (not ok)
+    return agree, disagree
+
+
+def p_right(how, stats, now=None, recipes=None):
+    """Posterior mean P(a near match of this kind picked the right recipe). Fill-ins also count the
+    leave-one-out tests over the recipe library (template_evidence) as observations."""
     if how == "exact":
         return 1.0
     a, b = HOW_PRIOR.get(how, (1.0, 1.0))
     s, f = _decayed(stats.get("how", {}).get(how), now or time.time())
+    if how == "fill-in" and recipes:
+        la, ld = template_evidence(recipes)
+        s, f = s + la, f + ld
     return (a + s) / (a + b + s + f)
 
 
@@ -182,7 +203,7 @@ def verdict(hit, recipes, stats, now=None):
     """'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the AI plan; compare afterwards)."""
     if p_works(hit[0], recipes, stats, now) < RETIRE:
         return "retire" if hit[2] == "exact" else "shadow"
-    return "replay" if p_right(hit[2], stats, now) > GO else "shadow"
+    return "replay" if p_right(hit[2], stats, now, recipes) > GO else "shadow"
 
 
 # ---- Wait tuner: shortest wait that still works, chosen by Thompson sampling on expected time ----
@@ -272,4 +293,13 @@ if __name__ == "__main__":  # self-check
         total += v + (0 if ok else 4.0 - v + RETRY_COST) if i >= 150 else 0
     assert total / 50 < 2.6, f"tuner should settle near 2 s, got {total / 50:.2f}"
     assert pick_wait({}, "x", 0.2) >= 0.2
+    T = {"search youtube khruangbin live set": [{"type": "ps", "command": "yt_search.ps1 'khruangbin live set'"}],
+         "search youtube radiohead live set": [{"type": "ps", "command": "yt_search.ps1 'radiohead live set'"}],
+         "search youtube karaoke live set": [{"type": "ps", "command": "yt_karaoke.ps1"}]}
+    assert template_evidence(T) == (2, 4), template_evidence(T)  # k<->r agree both ways; karaoke breaks 4 swaps
+    many = {f"search youtube band{i} live set": [{"type": "ps", "command": f"yt_search.ps1 'band{i} live set'"}]
+            for i in range(6)}
+    assert template_evidence(many) == (30, 0)
+    assert verdict(("search youtube band0 live set", [], "fill-in"), many, {}) == "replay", "a consistent library proves it"
+    assert verdict(("search youtube khruangbin live set", [], "fill-in"), T, {}) == "shadow", "an inconsistent one does not"
     print("recipematch self-check ok")

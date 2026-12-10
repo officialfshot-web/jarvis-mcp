@@ -273,7 +273,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L31-39
 - register L42-57
 
-## recipematch.py (275 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
+## recipematch.py (305 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
 - _norm L33-34
 - _danger L37-38
 - _slot L41-54: g and k equal except one contiguous span (old in k, new in g)? -> (old
@@ -285,12 +285,13 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - forget L146-149: New steps were saved under this key: their history starts with the AI'
 - sim L152-154
 - p_works L157-169: Posterior mean P(recipe works): Beta(1, 1) + evidence from similar rec
-- p_right L172-178: Posterior mean P(a near match of this kind picked the right recipe).
-- verdict L181-185: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
-- _rung L194-195
-- pick_wait L198-209: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
-- record_wait L212-213
-- same_steps L216-219: Would replaying a have done what the AI did (b)? Strict: any doubt cou
+- template_evidence L172-186: (agree, disagree): leave-one-out over the saved recipes. For every pai
+- p_right L189-199: Posterior mean P(a near match of this kind picked the right recipe). F
+- verdict L202-206: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
+- _rung L215-216
+- pick_wait L219-230: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
+- record_wait L233-234
+- same_steps L237-240: Would replaying a have done what the AI did (b)? Strict: any doubt cou
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
