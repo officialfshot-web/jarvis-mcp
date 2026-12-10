@@ -71,6 +71,16 @@ _AU_GENERIC = set("the my a to audio sound output outputs device devices default
 _AU_LEVELS = {"max": 100, "maximum": 100, "full": 100, "half": 50, "low": 20, "quiet": 15}
 
 
+def _proof(outcomes: list) -> str:
+    """Why a claimed success is NOT backed by the job's own steps ('' = backed). outcomes: ok True/False per action
+    step, in order. 9 of 72 AI successes in the log had no successful step or ended on a failed one."""
+    if not any(outcomes):
+        return "no step in this job succeeded"
+    if not outcomes[-1]:
+        return "the last step FAILED and nothing after it succeeded"
+    return ""
+
+
 def audio_intent(goal: str):
     """(audio.ps1 command, arg) for a plain PC volume/mute/output request, else None. YouTube's own player volume
     and requests that combine several things go elsewhere (the AI is told to use audio.ps1 too)."""
@@ -1236,6 +1246,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         SEEN.clear()
         LAST.clear()
         key, done_steps, guard = _rkey(goal), [], Progress()
+        outcomes, refused = [], 0  # every action step's ok, for _proof
 
         def _replay(saved: list) -> bool:
             for st in saved:
@@ -1279,6 +1290,16 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                 kind = step.get("type")
                 if kind == "done":
                     ok_d = bool(step.get("ok", True))
+                    why = _proof(outcomes) if ok_d else ""
+                    if why:  # a success must be backed by this job's own steps
+                        refused += 1
+                        said = str(step.get("summary", "")).strip()[:120]
+                        _log(f"[{tid}] DONE REFUSED #{refused} ({why}): {said!r}")
+                        if refused >= 2:
+                            return False, f"not done: {why} (the AI claimed: {said})"
+                        results.append(f"REFUSED your done: {why}. Run the step that actually achieves the goal and "
+                                       "check its output, or send done with ok=false.")
+                        break
                     if ok_d and done_steps:
                         _recipe_put(key, _recipe_steps(done_steps, goal))
                     return ok_d, str(step.get("summary", "done")).strip()
@@ -1296,6 +1317,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                     _log(f"[{tid}] #{steps_run} {kind} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: "
                          f"{json.dumps(step)[:200]} -> {_trim(out, 200)!r}")
                     results.append(f"step {steps_run} ({kind}) {'ok' if ok else 'FAILED'}: {_trim(out, 300)}")
+                    outcomes.append(ok)
                     loop = guard.step(LAST.get("w", ""), step, out)
                     if loop:
                         return False, f"stopped after {steps_run} steps: {loop}"
@@ -1320,11 +1342,13 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                 if why:
                     _log(f"[{tid}] #{steps_run} BLOCKED ({why}): {cmd[:300]}")
                     results.append(f"step {steps_run} BLOCKED ({why}); choose a safer approach")
+                    outcomes.append(False)
                     break
                 t1 = time.time()
                 ok, out = ps_heal(cmd, int(min(60, left - 5)))
                 _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: {cmd[:300]!r} -> {_trim(out, 300)!r}")
                 results.append(f"step {steps_run} ({label}) {'ok' if ok else 'FAILED'}:\n{_trim(out)}")
+                outcomes.append(ok)
                 loop = guard.step(LAST.get("w", ""), {"type": label, "command": cmd}, out)
                 if loop:
                     return False, f"stopped after {steps_run} steps: {loop}"
@@ -1524,6 +1548,8 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
         assert all(f"{p}:" in str(e) for p in ("groq", "qwen", "gemini")) and str(e).count("not set") >= 2, e
     assert RAW_CMD.match("Get-Process | select -first 1") and RAW_CMD.match("ipconfig /all")
     assert not RAW_CMD.match("Open youtube and play the first video")
+    assert _proof([]) and _proof([False]) and _proof([True, False]) and _proof([False, True, False])
+    assert _proof([True]) == "" and _proof([False, True]) == "" and _proof([True, False, True]) == ""
     V = "The user asked by voice from their glasses: "
     for said, want in [
             (V + "set Windows system volume to 10 percent", ("set", "10")),
