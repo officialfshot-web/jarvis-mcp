@@ -1375,7 +1375,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
 
 
     _ns = {**globals(), **locals()}  # each tool lives in tools/<name>.py
-    for _n in ['free_task', 'focus_app', 'type_into', 'do_task', 'cancel_task', 'click_text', 'fill_text', 'list_clickables', 'click_screen_text', 'read_screen_text', 'claude_usage', 'last_result', 'wait_for_text', 'run_steps', 'reverse_engineer', 'watch', 'scan_site']:
+    for _n in ['free_task', 'focus_app', 'type_into', 'do_task', 'cancel_task', 'click_text', 'fill_text', 'list_clickables', 'click_screen_text', 'read_screen_text', 'claude_usage', 'last_result', 'wait_for_text', 'run_steps', 'reverse_engineer', 'watch', 'scan_site', 'search']:
         _p = '/opt/jarvis-mcp/tools' + '/' + _n + '.py'
         exec(compile(open(_p).read(), _p, 'exec'), _ns)
     globals()['PC'] = {'ps': run_ps, 'ocr': ocr, 'steps': _ns['run_steps']}  # for autonomy.py rules (no AI)
