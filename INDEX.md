@@ -95,35 +95,36 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _learn L908-923: After a failed job, a free model writes one short general lesson (max 
 - register L926-1523: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
-## hud.py (388 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
-- authorized L37-48
-- mcp_tool L51-59
-- pc L62-68
-- pick L71-76: The PC a request is about: ?pc=lenovo|victus (default lenovo).
-- pc_online L82-90
-- system L93-105
-- probe L113-120: TCP connect time in ms, or None if unreachable.
-- lab L123-128
-- index L135-137
-- state L140-152
-- last_heal L155-158
-- feed L161-166
-- report L169-172
-- screen L175-182
-- plugin_file L188-191
-- pending_plugins L194-196
-- _facts L203-207
-- pending_facts L210-211
-- fact_action L214-225: Approve (fact_ok: move into memory.json, newest 60) or discard (fact_n
-- incidents L247-248
-- incident_action L251-266
-- plugin L269-273
-- approve L276-290
-- action L293-321
-- remote_page L328-329
-- rshot L332-342
-- remote_input L345-369
-- guarded L380-384
+## hud.py (421 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
+- authorized L38-49
+- mcp_tool L52-60
+- pc L63-69
+- pick L72-77: The PC a request is about: ?pc=lenovo|victus (default lenovo).
+- pc_online L83-91
+- system L94-106
+- probe L114-121: TCP connect time in ms, or None if unreachable.
+- lab L124-129
+- index L136-138
+- state L141-153
+- last_heal L156-159
+- feed L162-167
+- report L170-173
+- screen L176-183
+- plugin_file L189-192
+- pending_plugins L195-197
+- _facts L204-208
+- pending_facts L211-212
+- fact_action L215-226: Approve (fact_ok: move into memory.json, newest 60) or discard (fact_n
+- incidents L248-249
+- incident_action L252-267
+- plugin L270-274
+- approve L277-291
+- action L294-322
+- remote_page L329-330
+- rshot L333-343
+- remote_input L346-370
+- card_route L373-401: GET: one-button confirm page (phone push opens it); POST: answer the c
+- guarded L413-417
 
 ## hud_ext.py (544 lines) - Read-only HUD extras: Jarvis service health, home-city weather, /static and /api/net (country-level 
 - service_state L56-61
@@ -331,7 +332,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - rpc L19-35
 - status L72-79
 
-## tasks.py (209 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
+## tasks.py (223 lines) - Task board + approval cards (Duet-style) in SQLite. Every write to tasks/cards appends an event in t
 - connect L27-32
 - _event L35-37
 - _row L40-42
@@ -344,8 +345,9 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - expire_due L154-156
 - cards_pending L159-161
 - events_after L164-165
-- _line L168-169
-- register L172-209: MCP tools; called from server.py like free_task.register.
+- push_card L168-178: Phone push with Approve/Decline buttons; they open the HUD (behind its
+- _line L181-182
+- register L185-223: MCP tools; called from server.py like free_task.register.
 
 ## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
 - limited L10-11

@@ -165,6 +165,19 @@ def events_after(con, after, limit=200):
     return [dict(r) for r in con.execute("SELECT * FROM events WHERE id>? ORDER BY id LIMIT ?", (after, limit))]
 
 
+def push_card(c):
+    """Phone push with Approve/Decline buttons; they open the HUD (behind its login), which confirms with a POST."""
+    import alerts
+    u = f"{alerts.HUD}/cards/{c['id']}"
+    try:
+        alerts.push(f"Approve? {c['action']}", f"{c['why'] or ''} (risk {c['risk']}, "
+                    f"{'reversible' if c['reversible'] else 'NOT reversible'})"[:300], "high", "question",
+                    f"view, Approve, {u}/approve; view, Decline, {u}/decline")
+    except Exception as e:  # the card still waits in the HUD
+        with connect() as con:
+            _event(con, "push_failed", c["id"], {"error": str(e)[:200]})
+
+
 def _line(t):
     return f"#{t['id']} {t['title'][:40]} [{t['state']}]"
 
@@ -200,6 +213,7 @@ def register(mcp):
         risk: low|medium|high. timeout_s 0 = learned default."""
         con = connect()
         cid = card_new(con, action, why, risk, reversible, timeout_s or 600, task_id or None)
+        push_card(_row(con, "cards", cid))
         while True:
             c = _row(con, "cards", cid)
             if c["status"] == "pending" and time.time() > c["expires"]:
