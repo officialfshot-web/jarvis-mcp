@@ -41,7 +41,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L466-521
 - start L524-525
 
-## free_task.py (1499 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1502 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
 - _log L238-244
 - _stats L247-251
@@ -91,7 +91,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _recipe_drop L836-842
 - _learned L845-850
 - _learn L853-868: After a failed job, a free model writes one short general lesson (max 
-- register L871-1439: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- register L871-1442: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
 
 ## hud.py (388 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L37-48

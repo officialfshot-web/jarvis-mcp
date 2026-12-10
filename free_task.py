@@ -1322,6 +1322,9 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             return finish(False, f"PC not reachable ({env[:150]})")
         lines = (env.split("\n", 1)[1] if "\n" in env else "").splitlines() + ["", "", ""]
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
+        if "fresh" not in goal.lower() and _recipe_key(goal):  # a saved recipe fits: replay it, no spec call (0 tokens)
+            _log(f"[{jid}] SPEC skipped: recipe match")
+            return finish(*action(goal, "", recipes, t0, jid, job))
         pick, pb = brain.mode_pick(_mode_model(), goal)
         local = pick == "action" and not EDIT_WORDS.search(goal) and brain.shadow_ready(_college_rows(), "mode")[0]
         try:
