@@ -496,7 +496,7 @@ async def guarded(scope, receive, send):
         src = cf_ip or "local"
         # only real glasses traffic (through Cloudflare) counts as contact, not tests on the VM itself
         if cf_ip and GLASSES and scope["path"] in GLASSES_PATHS and secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
-            _glasses_seen(scope["path"].strip("/"))
+            _glasses_seen(scope["path"].strip("/"), headers.get(b"x-jarvis-app", b"").decode("ascii", "replace"))
         # Glasses post from a phone network, so this one path skips the Anthropic-IP check.
         if scope["path"] == "/frame" and scope["method"] == "POST" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
@@ -538,10 +538,12 @@ GLASSES_SEEN = FRAME.with_name("seen.json")  # last time the glasses app hit eac
 GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat"}
 
 
-def _glasses_seen(kind: str) -> None:
+def _glasses_seen(kind: str, app: str = "") -> None:
     try:
         d = json.loads(GLASSES_SEEN.read_text()) if GLASSES_SEEN.exists() else {}
         d[kind] = int(time.time())
+        if re.fullmatch(r"[\w.()?:;+ -]{1,100}", app):  # "1.0 (1); built 2026-12-10T07:30:00Z" from JarvisClient.appBuild
+            d["app"] = app
         GLASSES_SEEN.parent.mkdir(parents=True, exist_ok=True)
         GLASSES_SEEN.write_text(json.dumps(d))
     except Exception as e:  # status bookkeeping must never break the glasses request itself
@@ -570,6 +572,27 @@ def _glasses_repo() -> str:
         except Exception:
             pass  # offline: report what the last fetch saw
     h, ct, subj = (git("log", "-1", "origin/main", "--format=%h%x00%ct%x00%s").split("\x00") + ["", "0", ""])[:3]
+    installed = ""
+    try:
+        app = json.loads(GLASSES_SEEN.read_text()).get("app", "") if GLASSES_SEEN.exists() else ""
+    except Exception:
+        app = ""
+    m = re.search(r"built (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", app)
+    if m:
+        import calendar
+        built = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ"))
+        days = 7 - (time.time() - built) / 86400
+        # the newest commit (any branch) before the build: what it was most likely built from
+        near = git("log", "--all", "-1", f"--before=@{built}", "--format=%h%x00%s").split("\x00")
+        newer = git("rev-list", "--count", f"--since=@{built}", "origin/main") if near[0] else ""
+        installed = (f" Installed build: {app.split(';')[0]}, built {_ago(built)}"
+                     + (f", likely from {near[0]} '{near[1][:50]}'" if near[0] else "")
+                     + (f", {newer} newer commits on main" if newer and newer != "0" else ", up to date with main" if near[0] else "")
+                     + (f"; stops opening in {days:.1f} days." if days > 0 else "; EXPIRED (7-day free signing): rebuild from Xcode."))
+    elif app:
+        installed = f" Installed build: {app[:60]}."
+    else:
+        installed = " Installed build: unknown (the app hasn't sent X-Jarvis-App yet: needs the app-build-header change)."
     br = []
     for b in git("for-each-ref", "refs/remotes/origin", "--format=%(refname:short)").splitlines():
         if b in ("origin/main", "origin/HEAD", "origin"):
@@ -579,7 +602,8 @@ def _glasses_repo() -> str:
     fetched = _ago(head.stat().st_mtime) if head.exists() else "never"
     return (f"Glasses app (iOS, github jarvis-glasses): main {h} '{subj[:70]}' {_ago(int(ct or 0))}"
             + (f"; branches: {', '.join(br)}" if br else "") + f"; checked {fetched}. "
-            "Built from Xcode on a Mac with a free Apple ID, so an install stops opening 7 days after it was built")
+            "Built from Xcode on a Mac with a free Apple ID, so an install stops opening 7 days after it was built."
+            + installed)
 
 
 @mcp.tool()

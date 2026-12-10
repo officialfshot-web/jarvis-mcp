@@ -276,7 +276,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (22 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (889 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (913 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L61-63
 - _clip L66-67
 - _log_err L75-83: Append the full error to the log; return the log path for the short me
@@ -308,18 +308,18 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _load_plugins L448-464: Load approved plugins only: each file's sha256 must match what the HUD
 - _ip_allowed L483-488
 - guarded L491-533: Reject requests from outside Anthropic's ranges, or without the right 
-- _glasses_seen L541-548
-- _ago L551-555
-- _glasses_repo L561-582: The glasses app's GitHub state: newest commit on main and the other br
-- glasses_status L586-628: Meta glasses: is the app talking to Jarvis, what it last did, vision m
-- _save_frame L631-647: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L650-669: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L682-741: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _memory L766-770
-- _remember L778-790
-- chat_reply L800-831: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L834-849: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L852-885: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _glasses_seen L541-550
+- _ago L553-557
+- _glasses_repo L563-606: The glasses app's GitHub state: newest commit on main and the other br
+- glasses_status L610-652: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _save_frame L655-671: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L674-693: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L706-765: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _memory L790-794
+- _remember L802-814
+- chat_reply L824-855: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L858-873: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L876-909: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (89 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
