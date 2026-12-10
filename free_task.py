@@ -187,6 +187,7 @@ CHUNK = 6000  # base64 chars per call: the agent wraps commands (~3x) and Window
 LOG = Path.home() / "jarvis" / "logs" / "free_task.log"
 STATS = LOG.with_name("free_task_stats.json")
 JOBS = Path.home() / "jarvis" / "jobs"
+DOCTOR = Path.home() / "work" / "data" / "doctor_queue.jsonl"  # failed jobs for the daily Claude doctor; it clears what it fixed
 WORKER = r"$env:USERPROFILE\jarvis-worker"
 # Groq models in preference order, from /etc/jarvis-mcp.env; the first two that Groq's live list serves are used
 GROQ_PREFS = [m.strip() for m in os.environ.get(
@@ -476,6 +477,7 @@ def _gemini2(messages: list, timeout: int, json_mode: bool = True, max_tokens: i
 
 
 OLLAMA_MODEL = os.environ.get("FREE_TASK_OLLAMA_MODEL", "qwen2.5:1.5b")
+OLLAMA_RESERVE = 60  # seconds; measured ~8 s for a short plan on this 2-core VM
 
 
 def _ollama(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 4096,
@@ -637,9 +639,11 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
             errors.append(f"{name}: near daily token limit")
             continue
         fn, msgs, out, retried = PROVIDERS[name], list(messages), "", False
+        # local Ollama always gets a last turn: a slow cloud model must not use up the whole window
+        dl = max(deadline, time.time() + OLLAMA_RESERVE) if name == "ollama" else deadline
         try:
             for _ in range(5):
-                left = deadline - time.time()
+                left = dl - time.time()
                 if left < 15:
                     raise TimeoutError("out of time")
                 try:
@@ -1419,6 +1423,13 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             _save_job(jid, goal, spec, job, {"mode": mode, "ok": ok, "line": line, "seconds": secs})
             college("job", "local" if "recipe replayed" in summary else "model", goal, line, ok=ok, mode=mode,
                     secs=secs, tokens=sum(job["tokens"].values()))
+            if not ok and "kill switch" not in summary and "stopped" not in summary:
+                try:
+                    with DOCTOR.open("a") as fh:
+                        fh.write(json.dumps({"t": time.strftime("%F %T"), "jid": jid, "mode": mode, "goal": goal[:500],
+                                             "why": line, "log": str(LOG), "job": str(JOBS / jid)}) + "\n")
+                except OSError:
+                    pass
             if not ok and mode in ("action", "edit") and "kill switch" not in summary and "stopped" not in summary:
                 import threading
                 threading.Thread(target=_learn, args=(goal, summary), daemon=True).start()
@@ -1566,7 +1577,25 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
     globals()['VOICE'] = {k: _ns[k] for k in ('click_text', 'click_screen_text', 'focus_app', 'free_task')}  # glasses voice commands
 
 
-if __name__ == "__main__":  # self-check: python3 free_task.py
+STEP_TYPES = {"ps", "recipe", "url", "locate", "click", "focus", "type", "key", "wait", "title"}
+
+
+def teach(goal: str, steps) -> str:
+    """Save steps (as worked out by Claude Code, the daily doctor) as the recipe for goal; returns its key.
+    Starts with fresh trust stats: the Bayes layer retires it if it fails in use."""
+    if not (isinstance(steps, list) and steps and all(isinstance(x, dict) and x.get("type") in STEP_TYPES for x in steps)):
+        raise ValueError(f"steps must be a non-empty list of {{'type': one of {sorted(STEP_TYPES)}, ...}}")
+    key = _rkey(goal)
+    _recipe_put(key, steps)
+    _log(f"[doctor] taught recipe {key!r} ({len(steps)} steps)")
+    return key
+
+
+import sys  # noqa: E402
+if __name__ == "__main__" and sys.argv[1:2] == ["teach"]:  # python3 free_task.py teach "<goal>" '<json steps>'
+    print("saved recipe:", teach(sys.argv[2], json.loads(sys.argv[3])))
+    sys.exit(0)
+elif __name__ == "__main__":  # self-check: python3 free_task.py
     assert _json('```json\n{"a": "x\ny"}\n```') == {"a": "x\ny"}
     assert _json('sure! {"files": []} ok') == {"files": []}
     assert _json('{"steps": [1]}\n\n{"steps": [2]}') == {"steps": [1]}  # "Extra data" case
@@ -1590,6 +1619,16 @@ if __name__ == "__main__":  # self-check: python3 free_task.py
     except RuntimeError as e:
         # groq may say "near daily token limit" instead (budget is checked first): every provider still reports
         assert all(f"{p}:" in str(e) for p in ("groq", "qwen", "gemini")) and str(e).count("not set") >= 2, e
+    try:
+        teach("x", [{"type": "done"}]); raise AssertionError("done steps are not teachable")
+    except ValueError:
+        pass
+    # an exhausted window still gives local Ollama its turn
+    real, PROVIDERS["ollama"] = PROVIDERS["ollama"], lambda m, t, *a: ('{"ok": 1}', False, 1)
+    try:
+        assert _call(["groq", "ollama"], [{"role": "user", "content": "hi"}], time.time() - 1, _new_job(), "t") == {"ok": 1}
+    finally:
+        PROVIDERS["ollama"] = real
     assert RAW_CMD.match("Get-Process | select -first 1") and RAW_CMD.match("ipconfig /all")
     assert not RAW_CMD.match("Open youtube and play the first video")
     assert _proof([]) and _proof([False]) and _proof([True, False]) and _proof([False, True, False])
