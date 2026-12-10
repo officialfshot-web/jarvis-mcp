@@ -91,6 +91,12 @@ if n:
 print('opened; front window:',w.getActiveWindowTitle())
 """
 # click coords are 0-1000 of the screen; on the lock screen every UI step stops with one clear line
+# defines _where(): front window title plus, for Chrome/Edge, the page URL
+WHERE_PY = ("import pygetwindow as _w,time\ndef _where():\n t=str(_w.getActiveWindowTitle());u=''\n"
+            " try:\n  import uiautomation as a\n  e=a.ControlFromHandle(a.GetForegroundWindow())"
+            ".EditControl(searchDepth=15,Name='Address and search bar')\n"
+            "  u=e.GetValuePattern().Value if e.Exists(0.5,0.1) else ''\n except Exception: pass\n"
+            " return t+(' | '+u if u else '')\n")
 UI_PY = ("import pyautogui as g,sys,ctypes;U=ctypes.windll.user32;U.OpenInputDesktop.restype=ctypes.c_void_p;"
          "U.SwitchDesktop.argtypes=[ctypes.c_void_p];_d=U.OpenInputDesktop(0,0,256);"
          "_d and U.SwitchDesktop(_d) or (print('failed: the PC is locked, sign in on the Lenovo first'),sys.exit(1));"
@@ -888,11 +894,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
 
     def where() -> str:
         """Front window title plus, for Chrome/Edge, the page URL."""
-        ok, out = pyui("import pygetwindow as w;t=str(w.getActiveWindowTitle());u=''\n"
-                       "try:\n import uiautomation as a\n e=a.ControlFromHandle(a.GetForegroundWindow())"
-                       ".EditControl(searchDepth=15,Name='Address and search bar')\n"
-                       " u=e.GetValuePattern().Value if e.Exists(0.5,0.1) else ''\nexcept Exception: pass\n"
-                       "print('FRONT:'+t+(' | '+u if u else ''))", 20)
+        ok, out = pyui(WHERE_PY + "print('FRONT:'+_where())", 20)
         m = re.search(r"FRONT:(.*)", out)
         return m.group(1).strip() if m else "unknown"
 
@@ -900,14 +902,26 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         k = step.get("type")
         # keys/typing go to whatever is in front: refuse if it is not the window+page the model last saw
         if k == "key" or (k == "type" and not step.get("app")):
-            now = where()
-            prev = LAST.get("w")
-            if prev and now != prev:
-                LAST["w"] = now
-                return False, f"refused: front window changed since your last step (was {prev!r}); nothing typed\nfront window: {now}"
+            prev = LAST.get("w") or ""
+            if k == "key":
+                keys = [x.strip().lower() for x in str(step.get("keys", "")).split("+") if x.strip()]
+                act = f"g.hotkey(*{keys!r});print('pressed')"
+            else:
+                act = f"g.write({str(step.get('text', ''))!r},interval=0.01);print('typed')"
+            ok, out = pyui(WHERE_PY + f"_b=_where()\nif {prev!r} and _b!={prev!r}:\n print('CHANGED:'+_b)\n"
+                           f"else:\n {act}\n time.sleep(0.5)\n print('FRONT:'+_where())\n", 60)
+            m = re.search(r"CHANGED:(.*)", out)
+            if m:
+                LAST["w"] = m.group(1).strip()
+                return False, f"refused: front window changed since your last step (was {prev!r}); nothing typed\nfront window: {LAST['w']}"
+            m = re.search(r"FRONT:(.*)", out)
+            LAST["w"] = m.group(1).strip() if m else where()
+            return ok, re.sub(r"\n?FRONT:.*", "", out).strip() + f"\nfront window: {LAST['w']}"
         ok, out = _ui(step)
-        if k in ("url", "focus", "type", "key", "wait", "click", "locate"):
-            LAST["w"] = where()
+        if k in ("url", "focus", "type", "wait", "click", "locate"):
+            m = re.search(r"FRONT:(.*)", out)  # url/click/locate report it from their own Python run
+            LAST["w"] = m.group(1).strip() if m else where()
+            out = re.sub(r"\n?FRONT:.*", "", out).strip()
             if "front window:" not in out:
                 out = f"{out}\nfront window: {LAST['w']}"
         return ok, out
@@ -918,7 +932,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             url = str(step.get("url", ""))
             if not url.lower().startswith(("http://", "https://")):
                 return False, "url must start with http(s)://"
-            return pyui(OPEN_URL.replace("URL", repr(url)), 25)
+            return pyui(WHERE_PY + OPEN_URL.replace("URL", repr(url)) + "\nprint('FRONT:'+_where())", 25)
         if k == "wait":
             time.sleep(max(0.0, min(10.0, float(step.get("seconds", 2)))))
             return True, "waited"
@@ -940,7 +954,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                     f" if d>{FP_TOL}: print('REFUSED: the screen at that spot changed since locate (diff %d), locate again'%d)\n"
                     f" else:\n  g.click(x,y,clicks={max(1, min(3, n))});time.sleep(1.2)\n"
                     f"  print('clicked '+{seen['what'][:60]!r}+chr(10)+'front window: '+str(w.getActiveWindowTitle()))\n")
-            ok, out = pyui(code, 25)
+            ok, out = pyui(WHERE_PY + code + "print('FRONT:'+_where())\n", 25)
             if "REFUSED" in out or "clicked" not in out:
                 return False, out.replace("REFUSED", "refused")
             return ok, out
@@ -968,8 +982,9 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         if not m:
             return False, f"{res}\nfront window: {before}"
         x, y = int(m.group(1)), int(m.group(2))
-        ok, out = pyui(FP + "import pygetwindow as w,json\n"
-                       f"print('SEEN:'+json.dumps({{'t':str(w.getActiveWindowTitle()),'f':fp(int({x}/1000*W),int({y}/1000*H))}}))", 20)
+        ok, out = pyui(WHERE_PY + FP + "import pygetwindow as w,json\n"
+                       f"print('SEEN:'+json.dumps({{'t':str(w.getActiveWindowTitle()),'f':fp(int({x}/1000*W),int({y}/1000*H))}}))\n"
+                       "print('FRONT:'+_where())", 20)
         m2 = re.search(r"SEEN:(.*)", out)
         if not m2:
             return False, f"locate could not check the screen: {_trim(out, 150)}"
@@ -977,7 +992,8 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         if d["t"] != before:
             return False, f"window changed while locating ({before!r} -> {d['t']!r}); locate again\nfront window: {d['t']}"
         SEEN.update(x=x, y=y, title=d["t"], fp=d["f"], what=what)
-        return True, f"{res}\nfront window: {d['t']}"
+        m3 = re.search(r"FRONT:.*", out)
+        return True, f"{res}\nfront window: {d['t']}" + (f"\n{m3.group(0)}" if m3 else "")
 
     def upload(path: str, content: str, jid: str, deadline: float) -> int:
         """Write a file on the PC: base64 chunks into a temp file, then decode with WriteAllBytes.
