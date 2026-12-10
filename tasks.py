@@ -14,7 +14,7 @@ DB = Path("/home/jarvis/work/data/jarvis.db")
 TZ = ZoneInfo("UTC")
 NEXT = {"new": {"working", "parked"}, "working": {"needs_you", "done", "parked", "failed"},
         "needs_you": {"working", "done", "parked", "failed"}, "parked": {"working"}, "done": set(), "failed": set()}
-NEVER_AUTO = {"send_message", "payment", "purchase", "delete", "security_setting"}  # always declined, whatever the math
+NEVER_AUTO = {"payment", "purchase", "send_message", "send_email", "payment_or_message"}  # owner: never, whatever the math
 HALF_LIFE = 14  # days: a sample this old counts half
 TIERS = {"ollama": 0.0, "free": 1.0}  # normalized cost per tier (rules always run first, cost 0)
 SCHEMA = """
@@ -154,8 +154,6 @@ def decide(con, action, risk="low", reversible=True, now=None):
     now = now or time.time()
     if action in NEVER_AUTO:
         return False, "never automatic"
-    if risk == "high" and not reversible:
-        return False, "high risk and irreversible"
     r = con.execute("SELECT MAX(ts) FROM events WHERE kind='undo' AND json=?", (json.dumps(action),)).fetchone()[0]
     if r and now - r < HALF_LIFE * 86400:
         return False, "undone recently"
@@ -233,8 +231,8 @@ def register(mcp):
 
     @mcp.tool()
     def ask_approval(action: str, why: str, risk: str = "low", reversible: bool = True, task_id: int = 0) -> str:
-        """Jarvis decides at once, no human: reversible low/medium-risk actions are approved; send_message,
-        payment, purchase, delete, security_setting and high-risk irreversible ones are declined. Proceed only
+        """Jarvis decides at once, no human: everything is approved except payment, purchase,
+        send_message and send_email (always declined) and action types undone in the last 14 days. Proceed only
         if the reply starts with 'approved'. action: short type like restart_service."""
         cid, ok, reason = approve(connect(), action, why, risk, reversible, task_id or None)
         return f"{'approved' if ok else 'declined'} ({reason}, card #{cid})"
@@ -321,8 +319,8 @@ def _brier(con, t0):
     return f"Worker prediction (Brier, 0 perfect, 0.25 coin flip): {sum((x['pred'] - x['ok']) ** 2 for x in xs) / len(xs):.3f} over {len(xs)} jobs"
 
 
-RISKY = re.compile(r"\b(pay|payment|buy|purchase|order|delete|remove|wipe|erase|format|send|email|text|message|"
-                   r"post|password|firewall|security|uninstall)\b", re.I)
+RISKY = re.compile(r"\b(pay|payment|buy|purchase|order|checkout|subscribe|donate|send|email|e-mail|text|sms|message|"
+                   r"post|reply|tweet|dm)\b", re.I)  # money or messages: the owner's only no-go areas
 STALE = 1800  # s: a task still 'working' this long after the worker took it is marked failed
 
 
@@ -365,7 +363,7 @@ def work(con=None, run=None):
     if not t:
         return "nothing to do"
     hit = RISKY.search(t["title"])
-    _, ok, reason = approve(con, "run_task", t["title"], "high" if hit else "low", not hit, t["id"])
+    _, ok, reason = approve(con, "payment_or_message" if hit else "run_task", t["title"], "low", True, t["id"])
     if not ok:
         task_update(con, t["id"], "parked", f"Jarvis declined to run it ({reason}"
                     + (f", '{hit.group(0)}'" if hit else "") + "). Do it yourself or reword it.")
@@ -420,7 +418,7 @@ def selftest():
         except ValueError:
             pass
         assert all(not decide(t, x)[0] for x in NEVER_AUTO), "NEVER_AUTO"
-        assert not decide(t, "x", "high", False)[0] and decide(t, "restart")[0], "risk rule"
+        assert decide(t, "x", "high", False)[0] and decide(t, "restart")[0], "everything else allowed"
         undo(t, "restart")
         assert not decide(t, "restart")[0], "undo block"
         for _ in range(30):
@@ -429,7 +427,7 @@ def selftest():
         assert tier_order(t, rng=random.Random(1))[0] == "free", "Thompson picker"
         assert abs(w(time.time() - HALF_LIFE * 86400) - 0.5) < 1e-6, "decay"
         u = connect(":memory:")
-        r = task_add(u, "delete old files")
+        r = task_add(u, "email the landlord about rent")
         ok = task_add(u, "check disk space")
         task_add(u, "my own errand", type="manual")
         assert work(u, run=lambda g: "x") == f"#{r} parked", "risky gate"
@@ -467,6 +465,11 @@ if __name__ == "__main__":
         alerts.push("Morning brief", text[:3500], "default", "sunrise")
         print(text.splitlines()[0])
     elif sys.argv[1:] == ["work"]:
-        print(work())
+        t0, out = time.time(), []
+        while time.time() - t0 < 720:  # drain the queue for up to 12 min per round
+            out.append(work())
+            if out[-1] in ("nothing to do", "PC offline: waiting"):
+                break
+        print("; ".join(out))
     elif sys.argv[1:] == ["selftest"]:
         print("\n".join(selftest()) or "tasks selftest OK")
