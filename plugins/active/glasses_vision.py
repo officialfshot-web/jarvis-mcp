@@ -13,6 +13,11 @@ LOCAL = "http://127.0.0.1:11434"   # VM Ollama, embeddings only
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
 STATE = Path("/home/jarvis/work/glasses/vision_state.json")
 FAST, DETAIL = "moondream", "qwen2.5vl:3b"
+# moondream (Ollama 0.21) returns an empty answer to most direct questions (1 of 12 in a test) but describes a frame
+# reliably in ~0.5-1 s. So the fast path is two steps: moondream describes, this text model answers from the description.
+ANSWER = "dolphin-llama3:8b"
+ANSWER_SYS = ("You answer questions about what the user's smart glasses see. Use ONLY this description of the current "
+              "camera view; if it doesn't say, answer 'I can't tell from here.' One short sentence.")
 ALPHA, GATE_H, GAP, TAU, Z = 0.05, 0.47, 0.15, 0.55, 1.96
 _lock = threading.Lock()
 
@@ -189,6 +194,35 @@ def _ask(model, prompt, b64, n=80, kind="look"):
         raise ValueError(f"{model} gave an empty answer")
     return a
 
+def _text(model, prompt, n=60):
+    """Text-only answer from a Victus model (no image)."""
+    h = _health(f"{model}/answer")
+    t0 = time.time()
+    try:
+        r = _http(VICTUS, "/api/generate", {"model": model, "prompt": prompt, "stream": False, "keep_alive": -1,
+                                             "options": {"num_predict": n, "temperature": 0}},
+                  provider_timeout(h) if h["n"] >= 5 else 60.0)
+    except (OSError, ValueError):
+        h["last"] = (h["last"] + [1])[-10:]
+        raise
+    a = r.get("response", "").strip()
+    h["last"] = (h["last"] + [0 if a else 1])[-10:]
+    if not a:
+        raise ValueError(f"{model} gave an empty answer")
+    ema_update(h, time.time() - t0)
+    return a
+
+def _fast(question, b64, img_hash):
+    """Two-step look: moondream describes the frame (cached per frame), the text model answers from that."""
+    d = S.get("desc", {})
+    if d.get("hash") != img_hash:
+        d = {"hash": img_hash, "text": _ask(FAST, "Describe this image in detail.", b64, 160, kind="describe")}
+        S["desc"] = d
+    try:
+        return _text(ANSWER, f"{ANSWER_SYS}\nView: {d['text']}\nQuestion: {question}\nAnswer:")
+    except (OSError, ValueError, KeyError):
+        return d["text"]  # the description still answers "what is in front of me"
+
 def _embed(text):
     try:
         v = _http(LOCAL, "/api/embeddings", {"model": "nomic-embed-text",
@@ -218,13 +252,13 @@ def look(question="What is in front of me?"):
             return S["cache"]["answer"] + " (same frame)"
         first = route(question)
         order = [first, DETAIL if first == FAST else FAST]
-        if _fail_rate(f"{first}/look") >= 0.5:
+        if _fail_rate(f"{first}/{'describe' if first == FAST else 'look'}") >= 0.5:  # FAST's own step is the describe
             order.reverse()  # a failing model drops to the back of the line
         b64, err = base64.b64encode(img).decode(), None
         for m in order:
             try:
                 t0 = time.time()
-                a = _ask(m, question + (" Answer in one or two sentences." if m == FAST else ""), b64)
+                a = _fast(question, b64, key.split("|")[0]) if m == FAST else _ask(m, question, b64)
             except (OSError, ValueError, KeyError) as e:
                 err = e
                 continue

@@ -232,35 +232,37 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
-## plugins/active/glasses_vision.py (333 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
-- sigmoid L21-22
-- entropy L24-25
-- wilson_lo L27-31
-- shrink L33-34
-- ema_update L36-47: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
-- provider_timeout L49-50
-- _dot L52-53
-- _centroid L55-60
-- _cos L62-64
-- probe L66-68
-- calibrate L70-90: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
-- probability L92-102: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
-- _feats L114-116
-- _tfidf L120-123
-- route L127-135
-- _load L139-143
-- _save L147-150
-- _http L152-156
-- _health L158-159
-- _fail_rate L161-163
-- _ask L165-190
-- _embed L192-199
-- _frame L201-205
-- look L209-237: Answer a question about the newest glasses frame with the right local 
-- watch L239-266: Check the newest frame for a rule ('a person at the door'). Local math
-- feedback L268-277: Your label for the last watch check of this rule; counts twice as much
-- status L279-292
-- register L294-314
+## plugins/active/glasses_vision.py (367 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+- sigmoid L26-27
+- entropy L29-30
+- wilson_lo L32-36
+- shrink L38-39
+- ema_update L41-52: m += a*d, v <- (1-a)(v + a*d^2). Samples already 'slow' are not learne
+- provider_timeout L54-55
+- _dot L57-58
+- _centroid L60-65
+- _cos L67-69
+- probe L71-73
+- calibrate L75-95: a, b for p = sigmoid(a*s + b), Newton on leave-one-out scores, penalty
+- probability L97-107: Evidence-shrunk probability the event is a YES for this rule; 0.5 with
+- _feats L119-121
+- _tfidf L125-128
+- route L132-140
+- _load L144-148
+- _save L152-155
+- _http L157-161
+- _health L163-164
+- _fail_rate L166-168
+- _ask L170-195
+- _text L197-213: Text-only answer from a Victus model (no image).
+- _fast L215-224: Two-step look: moondream describes the frame (cached per frame), the t
+- _embed L226-233
+- _frame L235-239
+- look L243-271: Answer a question about the newest glasses frame with the right local 
+- watch L273-300: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L302-311: Your label for the last watch check of this rule; counts twice as much
+- status L313-326
+- register L328-348
 
 ## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L10-28
