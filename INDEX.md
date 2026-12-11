@@ -45,6 +45,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L532-568
 - start L571-572
 
+## chat_agent.py (97 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
+- dolphin L22-29
+- recent_jobs L32-56: The last few PC jobs: goal, outcome and any post-mortem, from Jarvis's
+- code_runs_today L59-64
+- start_code L67-97: Coding hand-off: Claude Code works in its own folder (no shell), then 
+
 ## free_task.py (1841 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
 - _verify L81-92: Independent check of a claimed UI success against the live screen. -> 
@@ -312,7 +318,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (988 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (1037 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -353,11 +359,11 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _look L700-719: Glasses app asks about its newest frame; free models on the Victus ans
 - _gesture L732-792: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
 - _job_start L799-840: POST /job: same body as /gesture, but answers at once with an id; GET 
-- _memory L865-869
-- _remember L877-889
-- chat_reply L899-930: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L933-948: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L951-984: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _memory L872-876
+- _remember L884-896
+- chat_reply L906-958: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L961-976: Glasses lab card: up/down only, nothing else leaves the VM.
+- _chat L979-1033: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
@@ -391,10 +397,10 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - work L361-402: One worker round: gate the top task, run it on the PC with free_task, 
 - selftest L405-459: Problems found (empty = OK): DB integrity, the decision math on a temp
 
-## test_voice.py (73 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
-- limited L10-11
-- hangs L12-13
-- calls L17-22
+## test_voice.py (75 lines) - Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC 
+- limited L12-13
+- hangs L14-15
+- calls L19-24
 
 ## tools/cancel_task.py (14 lines) - 
 - cancel_task L2-13: Stop ONLY the AI PC job running now (do_task / free_task), without the

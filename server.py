@@ -856,7 +856,14 @@ CHAT_SYSTEM = (
     "Use the conversation so far and the saved facts about the user; never pretend you don't remember them. "
     "If the user tells you something worth keeping long-term (their name, people, preferences, plans, how they like "
     "things done), put one short fact in \"remember\", else null. "
-    "Reply only with JSON: {\"reply\": \"...\", \"action\": null, \"remember\": null}"
+    "If the user corrects a PC job (\"you clicked the wrong thing, close that and do X\"), put the full fix as the "
+    "action, including undoing the mistake. "
+    "If the user wants code written or a program, script, page or app built or fixed, put their request in \"code\" "
+    "as one plain sentence in their words, NEVER the code itself (Claude Code writes it and their phone gets the result), "
+    "and say you're handing it over; otherwise \"code\" is null. "
+    "When the message includes recent jobs, answer ONLY from that list: name the job, say whether it worked and, if "
+    "not, the post-mortem's reason; never guess generic causes. Offer to retry a failed one. "
+    "Reply only with JSON: {\"reply\": \"...\", \"action\": null, \"code\": null, \"remember\": null}"
 )
 GLASSES_MEMORY = Path("/home/jarvis/work/glasses/memory.json")
 GLASSES_PENDING = GLASSES_MEMORY.with_name("pending_facts.json")  # proposed facts waiting for approval in the HUD
@@ -899,6 +906,26 @@ LAB_WORDS = re.compile(r"server|\blab\b|proxmox|\bpve|\bvm\b|victus|lenovo|route
 def chat_reply(messages: list) -> dict:
     """Short spoken reply (+ optional PC action) from the free model rotation (Groq, Gemini, ...): no Claude usage."""
     errors, now = [], time.time()
+    try:  # local uncensored chat model on the Victus first
+        if os.environ.get("JARVIS_CHAT_LOCAL", "1") == "0":
+            raise RuntimeError("local chat off")
+        if "\nRecent jobs (newest last):" in messages[0].get("content", ""):
+            raise RuntimeError("job questions go to the smarter cloud models")  # free, private, keeps the full conversation
+        import chat_agent
+        t0 = time.time()
+        text, _ = chat_agent.dolphin(messages, timeout=25)
+        d = json.loads(text[text.find("{"):text.rfind("}") + 1])
+        reply = str(d.get("reply", "")).strip()
+        if reply and not PERSONA_LEAK.search(reply):
+            action, keep, code = d.get("action"), d.get("remember"), d.get("code")
+            nul = lambda v: v if v and str(v).strip().lower() not in ("null", "none", "") else None
+            log.info("CHAT dolphin %.1fs", time.time() - t0)
+            return {"reply": reply[:600], "action": str(nul(action))[:150] if nul(action) else None,
+                    "code": str(nul(code))[:500] if nul(code) else None,
+                    "remember": str(nul(keep))[:200] if nul(keep) else None, "model": "dolphin"}
+        errors.append("dolphin: empty or off-persona reply")
+    except Exception as e:  # Victus asleep or slow: the free cloud models answer instead
+        errors.append(f"dolphin: {str(e)[:80]}")
     # A provider whose latest call failed in the last 2 min goes last, so a hung one can't stall every spoken reply.
     order = sorted(free_task._order(free_task.PROVIDERS), key=lambda n: bool(
         (h := free_task.HEALTH.get(n)) and h["r"][-1:] == [False] and now - h["tf"] < 120))
@@ -919,7 +946,8 @@ def chat_reply(messages: list) -> dict:
                 raise ValueError("persona leak")
             free_task._health(name, True, time.time() - t0)
             action, keep = d.get("action"), d.get("remember")
-            return {"reply": reply[:600], "action": str(action)[:150] if action else None,
+            code = d.get("code") if str(d.get("code") or "").strip().lower() not in ("", "null", "none") else None
+            return {"reply": reply[:600], "action": str(action)[:150] if action else None, "code": code,
                     "remember": str(keep)[:200] if keep else None, "model": name}
         except Exception as e:  # rotate to the next free provider
             if isinstance(e, urllib.error.HTTPError):
@@ -976,8 +1004,29 @@ async def _chat(scope, receive, send, src):
             system += "\nLive lab status:\n" + (await asyncio.to_thread(lab_status))[:1500]
         except Exception as e:
             system += f"\nLive lab status unavailable ({str(e)[:80]})."
+    import chat_agent
+    if chat_agent.FAIL_WORDS.search(msg):
+        jobs = await asyncio.to_thread(chat_agent.recent_jobs)
+        if jobs:
+            system += "\nRecent jobs (newest last):\n" + jobs
     messages = [{"role": "system", "content": system}, *hist, {"role": "user", "content": msg}]
     r = await asyncio.to_thread(chat_reply, messages)
+    if not r.get("code") and not r.get("action") and re.search(
+            r"\b(write|build|make|code|create|fix|program)\b.*\b(script|code|program|app|page|website|site|function|bot|tool)\b", msg, re.I):
+        r["code"] = msg  # the local model missed an obvious coding ask
+        r["reply"] = "Handing that to Claude Code now, I'll ping your phone when it's done."
+    if r.get("code") and ("\n" in r["code"] or re.search(r"\bdef |import |;\s*$|\{\s*$", r["code"])):
+        r["code"] = msg  # the model wrote code instead of the request: hand over the user's own words
+    if r.get("code"):
+        def _push(title, body):
+            topic = os.environ.get("NTFY_TOPIC", "")
+            if topic:
+                urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{topic}", data=body[:3500].encode(),
+                    method="POST", headers={"Title": title, "Click": "https://hud.example.com"}), timeout=10).read()
+        started = await asyncio.to_thread(chat_agent.start_code, r["code"], _push)
+        if not re.fullmatch(r"\d{8}-\d{6}", started):
+            r["reply"] = started  # limit or kill switch: say so instead of claiming it started
+        log.info("CHAT code hand-off: %s", started[:80])
     if r.get("remember"):
         _remember(r["remember"])
     log.info("CHAT %s via %s, action=%s", src, r.get("model", "none"), bool(r.get("action")))

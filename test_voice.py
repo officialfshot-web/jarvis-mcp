@@ -1,6 +1,8 @@
 """Deterministic checks for the glasses voice chat (fake providers, temp memory file, no API calls, PC untouched).
 Run: set -a; . /etc/jarvis-mcp.env; set +a; venv/bin/python test_voice.py"""
 import io, json, pathlib, sys, tempfile, time, urllib.error
+import os
+os.environ['JARVIS_CHAT_LOCAL'] = '0'  # tests use fake cloud providers, never the Victus
 import autonomy
 autonomy.start = lambda: None  # never start the live rule loop from a test
 import free_task, server
