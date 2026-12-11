@@ -987,7 +987,7 @@ def _profile(goal: str) -> str:
     if not FORM_WORDS.search(goal):
         return ""
     try:
-        return "\n\nTHE OWNER'S DETAILS for filling forms (use exactly; anything missing is left for the owner):\n" + PROFILE.read_text()[:4000]
+        return "\n\nTHE OWNER'S DETAILS for filling forms (use exactly; anything missing is left for the owner):\n" + PROFILE.read_text()[:8000]
     except OSError:
         return ""
 
