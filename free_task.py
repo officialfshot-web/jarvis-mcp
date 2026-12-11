@@ -695,7 +695,7 @@ class Progress:
 
 
 def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
-          temperature: float = 0.2, cap: int = 600, escalate: bool = True) -> dict:
+          temperature: float = 0.2, cap: int = 600, escalate: bool = True, mayday: bool = True) -> dict:
     """Long JSON reply from the first provider that works, rotating on errors and skipping providers near
     their daily token cap. A 429 waits Retry-After (if <= 20s) and retries that provider once. Cut-off replies
     are continued and stitched (up to 3 times). Tokens and the provider used are recorded in job."""
@@ -743,7 +743,7 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
             if out:
                 job["partial"][f"{stage}_{name}"] = out
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:130]}")
-    if not escalate:  # a free-only helper call (e.g. the screen check): no Claude, no Mayday
+    if not escalate or not mayday:  # helper calls (screen check, post-mortem): no Mayday alert
         raise RuntimeError("; ".join(errors) or "no provider available")
     _total_failure(stage, errors)
 
@@ -984,6 +984,34 @@ def _learned() -> str:
         return "\n\nLessons from past failed jobs (follow them):\n" + t if t else ""
     except Exception:
         return ""
+
+
+def _diagnose(goal: str, summary: str, msgs: list) -> dict:
+    """Post-mortem of a failed PC job from its real step log: where it failed, why, and a rule so it never
+    happens again. Free models first, Claude if they can't (never a Mayday). The rule is saved right away."""
+    trace = []
+    for m in (msgs or [])[2:]:
+        trace.append(f"{m.get('role')}: {str(m.get('content'))[:700]}")
+    trace = "\n".join(trace)[-6000:]
+    try:
+        d = _call(["groq", "gemini", "gemini2", "openrouter", "qwen", "ollama"], [
+            {"role": "system", "content": "You debug a failed Windows PC automation job from its step log. Reply ONLY JSON "
+             '{"where": "<the step that went wrong>", "cause": "<why, one line>", '
+             '"fix": "<exactly what to do differently on the retry, one or two lines>", '
+             '"rule": "<one short GENERAL tip so this kind of failure never happens again>"}'},
+            {"role": "user", "content": f"Goal: {goal[:400]}\nFinal result: {summary[:300]}\nStep log:\n{trace or '(none)'}"}],
+            time.time() + 120, _new_job(), "diagnose", cap=90, mayday=False)
+    except Exception as e:
+        return {"where": "?", "cause": f"diagnosis failed: {str(e)[:120]}", "fix": "", "rule": ""}
+    r = str(d.get("rule", "")).strip().replace("\n", " ")[:200]
+    if r:
+        try:
+            old = LEARNED.read_text().splitlines() if LEARNED.exists() else []
+            if not any(r.lower()[:60] in o.lower() for o in old):
+                LEARNED.write_text("\n".join((old + ["- " + r])[-30:]) + "\n")
+        except Exception:
+            pass
+    return {k: str(d.get(k, ""))[:300] for k in ("where", "cause", "fix", "rule")}
 
 
 def _learn(goal: str, summary: str) -> None:
@@ -1324,6 +1352,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         messages = [{"role": "system", "content": SYSTEM + _learned()},
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
         steps_run = 0
+        job["msgs"] = messages  # the step log, for the post-mortem if this job fails
         SEEN.clear()
         LAST.clear()
         key, done_steps, guard = _rkey(goal), [], Progress()
@@ -1533,10 +1562,35 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                                              "why": line, "log": str(LOG), "job": str(JOBS / jid)}) + "\n")
                 except OSError:
                     pass
-            if not ok and mode in ("action", "edit") and "kill switch" not in summary and "stopped" not in summary:
+            if not ok and mode in ("action", "edit") and not job.get("diagnosed") and "kill switch" not in summary and "stopped" not in summary:
                 import threading
                 threading.Thread(target=_learn, args=(goal, summary), daemon=True).start()
             return line
+
+        def healed(spec_: str) -> tuple:
+            """Run the job; if it fails, find where and why, save a rule, retry once with the fix (the screen check
+            still escalates to Claude). A working retry is saved as a recipe by action(). Still failing: phone alert."""
+            ok_, why_ = action(goal, spec_, recipes, t0, jid, job)
+            if ok_ or any(w in why_ for w in ("kill switch", "stopped", "PC not reachable")):
+                return ok_, why_
+            d = _diagnose(goal, why_, job.get("msgs"))
+            job["diagnosed"] = True
+            _log(f"[{jid}] DIAGNOSIS where={d['where'][:100]!r} cause={d['cause'][:150]!r} fix={d['fix'][:150]!r} rule={d['rule'][:120]!r}")
+            note = (f"\nPREVIOUS ATTEMPT FAILED. Where: {d['where']}. Why: {d['cause']}. Do this instead: {d['fix']}")
+            ok2, why2 = action(goal, (spec_ or "") + note, recipes, time.time(), jid, job)
+            if ok2:
+                return True, f"{why2} (self-healed: first try failed at {d['where'][:60]})"
+            try:
+                topic = os.environ.get("NTFY_TOPIC", "")
+                if topic:
+                    msg = (f"Couldn't do it, even after diagnosing and retrying.\nGoal: {goal[:200]}\n"
+                           f"Failed at: {d['where'][:150]}\nWhy: {d['cause'][:200]}\nLast result: {why2[:200]}")
+                    urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{topic}", data=msg.encode(),
+                        method="POST", headers={"Title": "Jarvis job failed twice", "Priority": "high",
+                                                "Tags": "warning", "Click": "https://hud.example.com"}), timeout=10).read()
+            except Exception as e:
+                _log(f"[{jid}] failure alert not sent: {e}")
+            return False, f"{why2} | diagnosed: {d['where'][:80]} - {d['cause'][:120]}"
 
         if kill.exists() or CANCEL.is_set():
             return finish(False, "kill switch is engaged (resume it in the HUD)")
@@ -1550,7 +1604,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         home, desktop, recipes = lines[0].strip(), lines[1].strip(), lines[2].strip()
         if "fresh" not in goal.lower() and _recipe_key(goal):  # a saved recipe fits: replay it, no spec call (0 tokens)
             _log(f"[{jid}] SPEC skipped: recipe match")
-            return finish(*action(goal, "", recipes, t0, jid, job))
+            return finish(*healed(""))
         pick, pb = brain.mode_pick(_mode_model(), goal)
         local = pick == "action" and not EDIT_WORDS.search(goal) and brain.shadow_ready(_college_rows(), "mode")[0]
         try:
@@ -1579,7 +1633,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             except Exception as e:
                 saved = f"; partial files saved in {JOBS / jid}" if job["files"] or job["partial"] else ""
                 return finish(False, f"build failed ({type(e).__name__}: {str(e)[:200]}){saved}")
-        return finish(*action(goal, spec, recipes, t0, jid, job))
+        return finish(*healed(spec))
 
     def raw_run(cmd: str) -> str:
         t0 = time.time()
