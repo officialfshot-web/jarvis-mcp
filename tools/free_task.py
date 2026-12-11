@@ -10,5 +10,10 @@ def free_task(goal: str, raw: bool = False, pc: str = "lenovo") -> str:
     last_result() gives details. raw=True (or a goal that is a plain command) runs it as PowerShell at once (30s).
     UI work (click/type/keys/URLs) runs in the real desktop. AI jobs return within 120s."""
     use_pc(pc)
+    if not raw:
+        import router
+        r = router.front_door(goal)
+        if r is not None:
+            return r
     return dispatch(goal, raw)
 

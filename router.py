@@ -71,3 +71,24 @@ def route(text: str) -> str:
     if tool == "scan":
         return _scan(arg)
     return ft.DISPATCH(text)  # the PC planner gets your exact words, not the router's rewrite
+
+
+GLASSES = re.compile(r"^\s*(the )?user asked by voice from their glasses:?\s*", re.I)
+
+
+def front_door(goal: str):
+    """Glasses voice jobs: route them like phone commands. Returns the reply for watch/scan/stop,
+    or None for a PC job (the caller then runs its normal PC path with the original goal)."""
+    m = GLASSES.match(goal or "")
+    if not m or raw_command(goal):
+        return None
+    text = goal[m.end():].strip()
+    tool, arg, how = pick(text)
+    ft._log(f"[router:glasses] {text[:80]!r} -> {tool} ({how})")
+    if tool == "pc":
+        return None
+    return route(text)
+
+
+def raw_command(goal: str) -> bool:
+    return False

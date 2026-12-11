@@ -301,10 +301,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - record_wait L250-251
 - same_steps L254-257: Would replaying a have done what the AI did (b)? Strict: any doubt cou
 
-## router.py (73 lines) - Jarvis router: one front door for plain-English commands (phone now, glasses/voice later).
+## router.py (94 lines) - Jarvis router: one front door for plain-English commands (phone now, glasses/voice later).
 - pick L35-52: -> (tool, arg, how). how = 'rule' or the provider name.
 - _scan L55-58
 - route L61-73
+- front_door L79-90: Glasses voice jobs: route them like phone commands. Returns the reply 
+- raw_command L93-94
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
@@ -404,8 +406,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/click_text.py (9 lines) - 
 - click_text L2-8: Click a button, link, tab or menu item on the user's PC by its visible
 
-## tools/do_task.py (7 lines) - 
-- do_task L2-6: PC job on the Lenovo. raw=True or a plain PowerShell command: runs it 
+## tools/do_task.py (12 lines) - 
+- do_task L2-11: PC job on the Lenovo. raw=True or a plain PowerShell command: runs it 
 
 ## tools/fill_text.py (8 lines) - 
 - fill_text L2-7: Type text into a field on the PC found by its visible name/label (e.g.
@@ -413,8 +415,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 ## tools/focus_app.py (7 lines) - 
 - focus_app L2-6: Bring a window on the Lenovo to the front (title or program name, e.g.
 
-## tools/free_task.py (14 lines) - 
-- free_task L2-13: Do a whole job on the user's Windows PC using FREE models only (Gemini
+## tools/free_task.py (19 lines) - 
+- free_task L2-18: Do a whole job on the user's Windows PC using FREE models only (Gemini
 
 ## tools/last_result.py (18 lines) - 
 - last_result L2-17: 3-line summary of the latest free_task job (goal and mode, result, fil
