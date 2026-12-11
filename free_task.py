@@ -537,6 +537,24 @@ PROVIDERS["claude"] = _claude
 ESCALATE = ["claude"]  # tried only after every free model (incl. local Ollama) has failed
 
 
+def _total_failure(stage: str, errors: list):
+    """Every free model, local Ollama AND Claude failed: abnormal. Log loudly, push a high-priority phone alert,
+    and raise an error that says exactly that, so the owner knows to look."""
+    detail = "; ".join(errors) or "no provider available"
+    msg = f"JARVIS TOTAL FAILURE ({stage}): every model failed, Claude included. Check this. {detail}"
+    _log("!!! " + msg)
+    try:
+        topic = os.environ.get("NTFY_TOPIC", "")
+        if topic:
+            urllib.request.urlopen(urllib.request.Request(
+                f"https://ntfy.sh/{topic}", data=msg[:3000].encode(), method="POST",
+                headers={"Title": "Jarvis: everything failed, even Claude", "Priority": "urgent",
+                         "Tags": "rotating_light", "Click": "https://hud.example.com"}), timeout=10).read()
+    except Exception as e:
+        _log(f"total-failure alert not sent: {e}")
+    raise RuntimeError(msg)
+
+
 def _json(text: str) -> dict:
     """Parse a model's JSON reply, tolerating code fences and prose around it."""
     t = re.sub(r"```(?:json)?", "", text)
@@ -704,7 +722,7 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
             if out:
                 job["partial"][f"{stage}_{name}"] = out
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:130]}")
-    raise RuntimeError("; ".join(errors) or "no provider available")
+    _total_failure(stage, errors)
 
 
 def _ask(messages: list, job: dict, timeout: int) -> list:
@@ -736,7 +754,7 @@ def _ask(messages: list, job: dict, timeout: int) -> list:
         except Exception as e:
             _health(name, False)
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:120]}")
-    raise RuntimeError("; ".join(errors) or "all providers rate-limited or near their daily limit")
+    _total_failure("action", errors)
 
 
 def _clean(s: str) -> str:
