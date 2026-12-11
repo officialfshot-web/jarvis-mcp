@@ -195,9 +195,9 @@ GROQ_PREFS = [m.strip() for m in os.environ.get(
 _GROQ_LIVE: list = []  # resolved [primary, second]; cleared on a 404 so the next call re-resolves
 GEMINI_MODEL = os.environ.get("FREE_TASK_GEMINI_MODEL", "gemini-flash-latest")
 GEMINI2_MODEL = os.environ.get("FREE_TASK_GEMINI2_MODEL", "gemini-flash-lite-latest")  # own daily quota on the free tier
-MAX_OUT = {"openrouter": 16384, "ollama": 4096, "groq": 65536, "qwen": 16384, "gemini": 65536, "gemini2": 65536}  # each model's max output tokens (Groq rejects qwen above 16384 with HTTP 400)
+MAX_OUT = {"openrouter": 16384, "ollama": 4096, "groq": 65536, "qwen": 16384, "gemini": 65536, "gemini2": 65536, "claude": 32000}  # each model's max output tokens (Groq rejects qwen above 16384 with HTTP 400)
 # shortcut: free-tier daily token caps are hardcoded; update them if Groq/Google change their limits
-DAILY_TOKENS = {"openrouter": 1_000_000, "ollama": 10**12, "groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000}
+DAILY_TOKENS = {"openrouter": 1_000_000, "ollama": 10**12, "groq": 200_000, "qwen": 500_000, "gemini": 2_000_000, "gemini2": 2_000_000, "claude": 10**12}
 NEAR_LIMIT = 0.9  # skip a provider once it has used this share of its daily tokens
 UI_EXT = (".html", ".htm", ".css", ".svg", ".jsx", ".tsx", ".vue")
 UI_WORDS = re.compile(r"\b(page|site|website|dashboard|hud|ui|app|landing|html|css|design|game|portfolio|"
@@ -510,6 +510,33 @@ def _openrouter(messages: list, timeout: int, json_mode: bool = True, max_tokens
 PROVIDERS = {"groq": _groq, "qwen": _qwen, "gemini": _gemini, "gemini2": _gemini2, "openrouter": _openrouter, "ollama": _ollama}
 
 
+CLAUDE_BIN = "/home/jarvis/.local/bin/claude"
+
+
+def _claude(messages: list, timeout: int, json_mode: bool = True, max_tokens: int = 16384,
+            temperature: float = 0.2, model: str = None):
+    """Escalation when every free model failed: Claude Code CLI (the owner's subscription), no tools, prompt only.
+    Its steps are saved as a recipe once they work, so the free models never struggle with that goal again."""
+    import subprocess
+    sys_txt = "\n\n".join(m["content"] for m in messages if m.get("role") == "system")
+    convo = "\n\n".join(f"{m['role'].upper()}: {m['content']}" for m in messages if m.get("role") != "system")
+    prompt = (sys_txt + "\n\n" + convo + ("\n\nReply with ONLY the JSON object, no prose, no code fences."
+                                          if json_mode else ""))
+    r = subprocess.run([CLAUDE_BIN, "-p", "--output-format", "json", "--tools", ""], input=prompt,
+                       capture_output=True, text=True, timeout=max(30, timeout))
+    if r.returncode != 0:
+        raise RuntimeError(f"claude cli rc={r.returncode}: {(r.stderr or r.stdout)[:150]}")
+    d = json.loads(r.stdout)
+    if d.get("is_error"):
+        raise RuntimeError(f"claude: {str(d.get('result'))[:150]}")
+    u = d.get("usage") or {}
+    return d.get("result", ""), False, int(u.get("input_tokens", 0)) + int(u.get("output_tokens", 0))
+
+
+PROVIDERS["claude"] = _claude
+ESCALATE = ["claude"]  # tried only after every free model (incl. local Ollama) has failed
+
+
 def _json(text: str) -> dict:
     """Parse a model's JSON reply, tolerating code fences and prose around it."""
     t = re.sub(r"```(?:json)?", "", text)
@@ -634,7 +661,7 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
     their daily token cap. A 429 waits Retry-After (if <= 20s) and retries that provider once. Cut-off replies
     are continued and stitched (up to 3 times). Tokens and the provider used are recorded in job."""
     errors = []
-    for name in _order(order):
+    for name in _order([n for n in order if n not in ESCALATE]) + ESCALATE:
         if _near_limit(name):
             errors.append(f"{name}: near daily token limit")
             continue
@@ -683,7 +710,7 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
 def _ask(messages: list, job: dict, timeout: int) -> list:
     """Action mode: next steps from the first provider that works. Returns a list of step dicts."""
     errors = []
-    for name in _order(PROVIDERS):
+    for name in _order([n for n in PROVIDERS if n not in ESCALATE]) + ESCALATE:
         if job.get(name + "_off") or _near_limit(name):
             continue
         try:
