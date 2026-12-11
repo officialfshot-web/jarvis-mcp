@@ -85,7 +85,7 @@ def _verify(goal: str, claim: str, title: str, screen: str, job: dict) -> tuple:
                   [{"role": "system", "content": VERIFY_SYS},
                    {"role": "user", "content": f"Goal: {goal}\nThe job says: {claim}\nFront window title: {title}\n"
                                                f"Text on screen (OCR):\n{screen[:3500]}"}],
-                  time.time() + 60, job, "verify", cap=30)
+                  time.time() + 60, job, "verify", cap=30, escalate=False)
         v = str(d.get("achieved", "unsure")).lower()
         return (v if v in ("yes", "no", "unsure") else "unsure"), str(d.get("why", ""))[:160]
     except Exception as e:
@@ -695,12 +695,12 @@ class Progress:
 
 
 def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
-          temperature: float = 0.2, cap: int = 600) -> dict:
+          temperature: float = 0.2, cap: int = 600, escalate: bool = True) -> dict:
     """Long JSON reply from the first provider that works, rotating on errors and skipping providers near
     their daily token cap. A 429 waits Retry-After (if <= 20s) and retries that provider once. Cut-off replies
     are continued and stitched (up to 3 times). Tokens and the provider used are recorded in job."""
     errors = []
-    for name in _order([n for n in order if n not in ESCALATE]) + ESCALATE:
+    for name in _order([n for n in order if n not in ESCALATE]) + (ESCALATE if escalate else []):
         if _near_limit(name):
             errors.append(f"{name}: near daily token limit")
             continue
@@ -743,6 +743,8 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
             if out:
                 job["partial"][f"{stage}_{name}"] = out
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:130]}")
+    if not escalate:  # a free-only helper call (e.g. the screen check): no Claude, no Mayday
+        raise RuntimeError("; ".join(errors) or "no provider available")
     _total_failure(stage, errors)
 
 
@@ -1372,6 +1374,18 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             cached = hit[1]
             how = "" if hit[2] == "exact" else f", {hit[2]} of {hit[0][:60]!r}"
             ok_r = _replay(cached, hit[0])
+            if ok_r and any(st.get("type") in UI_KINDS for st in cached):
+                try:
+                    title = ui({"type": "title"})[1]
+                    screen = str(globals().get("PC", {}).get("ocr", lambda *a, **k: "")("read"))
+                except Exception:
+                    title, screen = "?", ""
+                v, vwhy = _verify(goal, "replayed a saved recipe", title, screen, job)
+                _log(f"[{tid}] VERIFY recipe {v}: {vwhy}")
+                if v == "no":
+                    ok_r = False
+                    hit = (hit[0], hit[1], "exact")  # count it against the recipe itself
+                    _log(f"[{tid}] recipe {hit[0][:60]!r} marked as failing (screen check)")
             if ok_r or hit[2] == "exact":  # a near match failing says nothing about the saved recipe itself
                 recipematch.record(stats, "recipe", hit[0], ok_r)
             if hit[2] != "exact":

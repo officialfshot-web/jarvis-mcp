@@ -45,7 +45,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L532-568
 - start L571-572
 
-## free_task.py (1773 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1787 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
 - _verify L81-92: Independent check of a claimed UI success against the live screen. -> 
 - _proof L95-102: Why a claimed success is NOT backed by the job's own steps ('' = backe
@@ -79,30 +79,30 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _order L661-663: Healthy providers first, keeping the given preference order; sick ones
 - _step_timeout L666-671: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
 - Progress L674-694: Loop guard. Fingerprint each step as hash(front window, step, result w
-- _call L697-746: Long JSON reply from the first provider that works, rotating on errors
-- _ask L749-779: Action mode: next steps from the first provider that works. Returns a 
-- _clean L782-784
-- _trim L787-789
-- _safe_path L792-797: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L800-808: {path: content} from a model reply, keeping only safe paths.
-- _tok L811-812
-- _save_job L815-829: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L838-840
-- _recipe_key L843-849: The saved recipe name this goal would replay (same match as _recipe_ge
-- _college_rows L855-859
-- _router L862-870
-- _mode_model L873-880
-- _route_check L883-896: Router claimed a goal the regex/recipes did not: one tiny free-model y
-- _route L899-916: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
-- _recipes L919-923
-- _recipe_get L926-931: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
-- _recipe_put L934-942
-- _recipe_steps L953-967: Steps to save as a recipe. A click keeps no coordinates: on replay it 
-- _recipe_drop L970-976
-- _learned L979-984
-- _learn L987-1002: After a failed job, a free model writes one short general lesson (max 
-- register L1005-1666: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
-- teach L1672-1680: Save steps (as worked out by Claude Code, the daily doctor) as the rec
+- _call L697-748: Long JSON reply from the first provider that works, rotating on errors
+- _ask L751-781: Action mode: next steps from the first provider that works. Returns a 
+- _clean L784-786
+- _trim L789-791
+- _safe_path L794-799: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L802-810: {path: content} from a model reply, keeping only safe paths.
+- _tok L813-814
+- _save_job L817-831: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L840-842
+- _recipe_key L845-851: The saved recipe name this goal would replay (same match as _recipe_ge
+- _college_rows L857-861
+- _router L864-872
+- _mode_model L875-882
+- _route_check L885-898: Router claimed a goal the regex/recipes did not: one tiny free-model y
+- _route L901-918: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
+- _recipes L921-925
+- _recipe_get L928-933: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
+- _recipe_put L936-944
+- _recipe_steps L955-969: Steps to save as a recipe. A click keeps no coordinates: on replay it 
+- _recipe_drop L972-978
+- _learned L981-986
+- _learn L989-1004: After a failed job, a free model writes one short general lesson (max 
+- register L1007-1680: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- teach L1686-1694: Save steps (as worked out by Claude Code, the daily doctor) as the rec
 
 ## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50
