@@ -409,6 +409,9 @@ def act(r, why):
                 out.append(ft.PC["steps"](r["steps"]))
             if r.get("goal"):
                 out.append(ft.DISPATCH(r["goal"]))
+            if r.get("route"):
+                import router
+                out.append(router.route(r["route"]))
             if r.get("push"):
                 out.append(str(r["push"]))
         except Exception as e:
@@ -538,7 +541,7 @@ def loop():
                         since = m.get("id", since)
                         t = str(m.get("message", "")).strip()
                         if t.startswith(PIN + " ") and len(t) > len(PIN) + 1:
-                            act({"goal": t[len(PIN) + 1:].strip()}, "phone")
+                            act({"route": t[len(PIN) + 1:].strip()}, "phone")
                         elif t:
                             ft._log("[auto:phone] ignored message without the right PIN")
         except Exception:

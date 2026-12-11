@@ -14,7 +14,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - inbox_push L140-152: Push new Jarvis inbox lines (watchdog rollbacks, selftest problems, st
 - main L155-265
 
-## autonomy.py (660 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
+## autonomy.py (663 lines) - Autonomy (PC only, never the server): phone commands via ntfy, plus rules in ~/work/data/schedule.js
 - load L42-46
 - push L51-59
 - embed L62-74: Unit-length nomic-embed-text vector from the VM's Ollama, or None when
@@ -38,12 +38,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - scorecard L336-364: Weekly scorecard: success rate, cost per success, reuse rate, alert pr
 - shadow L367-372
 - readiness L375-399: How close each job is to running without free models: local share, plu
-- act L402-448
-- check_rule L462-479: Validated copy of a model-written rule, or raise ValueError.
-- watch L482-513
-- tick L516-526
-- loop L529-565
-- start L568-569
+- act L402-451
+- check_rule L465-482: Validated copy of a model-written rule, or raise ValueError.
+- watch L485-516
+- tick L519-529
+- loop L532-568
+- start L571-572
 
 ## free_task.py (1729 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
@@ -300,6 +300,11 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - pick_wait L236-247: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
 - record_wait L250-251
 - same_steps L254-257: Would replaying a have done what the AI did (b)? Strict: any doubt cou
+
+## router.py (73 lines) - Jarvis router: one front door for plain-English commands (phone now, glasses/voice later).
+- pick L35-52: -> (tool, arg, how). how = 'rule' or the provider name.
+- _scan L55-58
+- route L61-73
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
