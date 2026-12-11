@@ -71,6 +71,27 @@ _AU_GENERIC = set("the my a to audio sound output outputs device devices default
 _AU_LEVELS = {"max": 100, "maximum": 100, "full": 100, "half": 50, "low": 20, "quiet": 15}
 
 
+UI_KINDS = {"url", "click", "type", "key", "locate", "focus"}
+VERIFY_SYS = ("You check whether a PC job really worked, from what is on screen NOW. Reply ONLY JSON "
+              '{"achieved": "yes" | "no" | "unsure", "why": "<one short line>"}. '
+              "no = the screen clearly shows the goal was NOT done (wrong page, wrong item, error). "
+              "unsure = the screen text cannot tell. Never say yes without evidence on screen.")
+
+
+def _verify(goal: str, claim: str, title: str, screen: str, job: dict) -> tuple:
+    """Independent check of a claimed UI success against the live screen. -> (verdict, why)."""
+    try:
+        d = _call(["gemini", "groq", "gemini2", "openrouter", "qwen", "ollama"],
+                  [{"role": "system", "content": VERIFY_SYS},
+                   {"role": "user", "content": f"Goal: {goal}\nThe job says: {claim}\nFront window title: {title}\n"
+                                               f"Text on screen (OCR):\n{screen[:3500]}"}],
+                  time.time() + 60, job, "verify", cap=30)
+        v = str(d.get("achieved", "unsure")).lower()
+        return (v if v in ("yes", "no", "unsure") else "unsure"), str(d.get("why", ""))[:160]
+    except Exception as e:
+        return "unsure", f"verifier unavailable: {str(e)[:80]}"
+
+
 def _proof(outcomes: list) -> str:
     """Why a claimed success is NOT backed by the job's own steps ('' = backed). outcomes: ok True/False per action
     step, in order. 9 of 72 AI successes in the log had no successful step or ended on a failed one."""
@@ -728,7 +749,8 @@ def _call(order: list, messages: list, deadline: float, job: dict, stage: str,
 def _ask(messages: list, job: dict, timeout: int) -> list:
     """Action mode: next steps from the first provider that works. Returns a list of step dicts."""
     errors = []
-    for name in _order([n for n in PROVIDERS if n not in ESCALATE]) + ESCALATE:
+    names = ESCALATE if job.get("force_claude") else _order([n for n in PROVIDERS if n not in ESCALATE]) + ESCALATE
+    for name in names:
         if job.get(name + "_off") or _near_limit(name):
             continue
         try:
@@ -1388,6 +1410,28 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                         results.append(f"REFUSED your done: {why}. Run the step that actually achieves the goal and "
                                        "check its output, or send done with ok=false.")
                         break
+                    if ok_d and any(st.get("type") in UI_KINDS for st in done_steps):
+                        said = str(step.get("summary", "")).strip()[:200]
+                        try:
+                            title = ui({"type": "title"})[1]
+                        except Exception:
+                            title = "?"
+                        try:
+                            screen = str(globals().get("PC", {}).get("ocr", lambda *a, **k: "")("read"))
+                        except Exception:
+                            screen = ""
+                        v, vwhy = _verify(goal, said, title, screen, job)
+                        _log(f"[{tid}] VERIFY {v}: {vwhy}")
+                        if v == "no":
+                            refused += 1
+                            if refused >= 2 and not job.get("force_claude"):
+                                job["force_claude"], refused = True, 0  # free models got it wrong twice: Claude takes over
+                                _log(f"[{tid}] ESCALATE: free models' result failed the screen check twice, Claude takes over")
+                            elif refused >= 2:
+                                return False, f"not done, checked on screen: {vwhy} (claimed: {said})"
+                            results.append(f"REFUSED your done: the screen shows it did NOT work ({vwhy}). "
+                                           f"Window: {title}. Fix it, then check again before done.")
+                            break
                     if ok_d and done_steps:
                         new = _recipe_steps(done_steps, goal)
                         if shadow:  # would the untrusted guess have done the same? that is its evidence
