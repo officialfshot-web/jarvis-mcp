@@ -978,6 +978,20 @@ def _recipe_drop(key: str) -> None:
         pass
 
 
+PROFILE = Path("/home/jarvis/work/data/owner_profile.md")
+FORM_WORDS = re.compile(r"\b(form|fill|apply|application|sign ?up|register|checkout|my (name|address|phone|email|details|info))", re.I)
+
+
+def _profile(goal: str) -> str:
+    """the owner's form-filling profile, only for jobs that fill something in (keeps it out of every other prompt)."""
+    if not FORM_WORDS.search(goal):
+        return ""
+    try:
+        return "\n\nTHE OWNER'S DETAILS for filling forms (use exactly; anything missing is left for the owner):\n" + PROFILE.read_text()[:4000]
+    except OSError:
+        return ""
+
+
 def _learned() -> str:
     try:
         t = LEARNED.read_text().strip()
@@ -1349,7 +1363,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                       f"{'opened in Chrome' if opened else 'could not open it'}, {_tok(job) / 1000:.1f}k tokens")
 
     def action(goal: str, spec: str, recipes: str, t0: float, tid: str, job: dict) -> tuple[bool, str]:
-        messages = [{"role": "system", "content": SYSTEM + _learned()},
+        messages = [{"role": "system", "content": SYSTEM + _learned() + _profile(goal)},
                     {"role": "user", "content": f"Goal: {goal}\nPlan:\n{spec or '(none)'}\nSaved recipes: {recipes or '(none)'}"}]
         steps_run = 0
         job["msgs"] = messages  # the step log, for the post-mortem if this job fails

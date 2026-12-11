@@ -51,7 +51,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - code_runs_today L59-64
 - start_code L67-97: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
-## free_task.py (1841 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (1855 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - yt_intent L56-63: (command, arg) when the goal is a plain YouTube request, else None.
 - _verify L81-92: Independent check of a claimed UI success against the live screen. -> 
 - _proof L95-102: Why a claimed success is NOT backed by the job's own steps ('' = backe
@@ -105,11 +105,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _recipe_put L936-944
 - _recipe_steps L955-969: Steps to save as a recipe. A click keeps no coordinates: on replay it 
 - _recipe_drop L972-978
-- _learned L981-986
-- _diagnose L989-1014: Post-mortem of a failed PC job from its real step log: where it failed
-- _learn L1017-1032: After a failed job, a free model writes one short general lesson (max 
-- register L1035-1734: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
-- teach L1740-1748: Save steps (as worked out by Claude Code, the daily doctor) as the rec
+- _profile L985-992: the owner's form-filling profile, only for jobs that fill something in (ke
+- _learned L995-1000
+- _diagnose L1003-1028: Post-mortem of a failed PC job from its real step log: where it failed
+- _learn L1031-1046: After a failed job, a free model writes one short general lesson (max 
+- register L1049-1748: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- teach L1754-1762: Save steps (as worked out by Claude Code, the daily doctor) as the rec
 
 ## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50
