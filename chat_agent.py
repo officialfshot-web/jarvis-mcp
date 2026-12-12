@@ -158,6 +158,44 @@ def _topic(desc: str, msg: str) -> str:
     return (words + " " + ("buy" if extra.startswith("where") else extra)).strip()
 
 
+PRICE_Q = re.compile(r"^(?:hey\s+)?(?:jarvis\s*,?\s*)?(?:how much (?:is|does|do|are) (?:it|this|that|they)(?: cost| go for)?|"
+                     r"what(?:'s| is| does) (?:it|this|that|the price)(?: cost| go for| of (?:it|this|that))?|price (?:check|of (?:it|this|that))|"
+                     r"what(?:'s| is) (?:it|this|that) worth)[?.!]*$", re.I)
+_MONEY = re.compile(r"\$\s?(\d{1,5}(?:,\d{3})*(?:\.\d{2})?)")
+_STORE = re.compile(r"(Walmart|Amazon|Target|Chewy|PetSmart|Petco|H-E-B|HEB|Best Buy|Home Depot|Lowe'?s|eBay|Costco|Sam'?s Club|"
+                    r"Walgreens|CVS|AutoZone|O'Reilly|Advance Auto)", re.I)
+
+
+def price_answer(msg: str):
+    """'How much is it?' about what the glasses just identified -> prices pulled from search snippets by regex, no
+    model. None when nothing is identified or no prices turn up (the chat model takes over)."""
+    if not PRICE_Q.match(msg.strip()):
+        return None
+    seen = seeing()
+    if not seen:
+        return None
+    try:
+        hits = web_snippets(_topic(seen, "price"), 8)
+    except Exception:
+        return None
+    vals = sorted({float(v.replace(",", "")) for h in hits for v in _MONEY.findall(h) if 0 < float(v.replace(",", "")) < 100000})
+    if not vals:
+        return None
+    stores = list(dict.fromkeys(m.group(1).title().replace("Heb", "H-E-B") for h in hits if (m := _STORE.search(h))))[:2]
+    fmt = lambda v: f"${v:,.2f}".replace(".00", "")  # noqa: E731
+    vals = sorted(float(v.replace(",", "")) for h in hits for v in _MONEY.findall(h))
+    vals = [v for v in vals if 0.5 < v < 100000]
+    if not vals:
+        return None
+    med = vals[len(vals) // 2]
+    vals = [v for v in vals if med / 2.5 <= v <= med * 2.5]  # drops per-ounce prices and bulk listings
+    if len(vals) < 2:
+        return None  # too thin to trust: the chat model answers from the snippets instead
+    lo, hi = vals[0], vals[-1]
+    rng = f"about {fmt(lo)}" if len(vals) == 1 or hi - lo < 1 else f"between {fmt(lo)} and {fmt(hi)}"
+    return f"Online it's {rng}" + (f", at places like {' and '.join(stores)}." if stores else ".") + " Sizes vary, so check the label."
+
+
 def awareness(msg: str, pc_py, ocr=None) -> str:
     """Live context block: the PC's front window + page, what Jarvis did lately, and on-screen text when asked."""
     import base64

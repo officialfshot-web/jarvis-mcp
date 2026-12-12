@@ -1042,6 +1042,10 @@ def _fast_reply(msg: str):
         return {"reply": out[:300], "action": None}
     if qi:
         return {"reply": phrases.say(_QI_SAY.get(qi[0], "ack")), "action": msg}
+    import chat_agent
+    price = chat_agent.price_answer(msg)
+    if price:
+        return {"reply": price, "action": None}
     talk = phrases.small_talk(msg)
     if talk:
         return {"reply": _needs() or talk, "action": None}
