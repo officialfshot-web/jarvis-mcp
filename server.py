@@ -1029,7 +1029,7 @@ async def _chat(scope, receive, send, src):
             topic = os.environ.get("NTFY_TOPIC", "")
             if topic:
                 urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{topic}", data=body[:3500].encode(),
-                    method="POST", headers={"Title": title, "Click": "https://hud.example.com"}), timeout=10).read()
+                    method="POST", headers={"Title": title, "Click": f"https://hud.{__import__('local_cfg').DOMAIN}"}), timeout=10).read()
         started = await asyncio.to_thread(chat_agent.start_code, r["code"], _push)
         if not re.fullmatch(r"\d{8}-\d{6}", started):
             r["reply"] = started  # limit or kill switch: say so instead of claiming it started

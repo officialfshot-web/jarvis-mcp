@@ -70,18 +70,19 @@ _APPS = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "m
          "powershell": "powershell", "terminal": "wt", "snipping tool": "ms-screenclip:", "chrome": "chrome"}
 _SITES = {"youtube": "https://www.youtube.com", "youtube music": "https://music.youtube.com", "yt music": "https://music.youtube.com",
           "gmail": "https://mail.google.com", "my email": "https://mail.google.com", "google": "https://www.google.com",
-          "github": "https://github.com", "netflix": "https://www.netflix.com", "the hud": "https://hud.example.com",
-          "hud": "https://hud.example.com", "claude": "https://claude.ai", "chatgpt": "https://chatgpt.com",
-          "roblox": "https://www.roblox.com", "example": "https://example.com", "my site": "https://example.com",
-
-
-
-
-
-
-          "amazon": "https://www.amazon.com", "instagram": "https://www.instagram.com", "maps": "https://maps.google.com",
-          "google maps": "https://maps.google.com", "drive": "https://drive.google.com", "google drive": "https://drive.google.com",
-          "proxmox": "https://pve1:8006", "twitch": "https://www.twitch.tv", "reddit": "https://www.reddit.com"}
+          "github": "https://github.com", "netflix": "https://www.netflix.com", "claude": "https://claude.ai",
+          "chatgpt": "https://chatgpt.com", "roblox": "https://www.roblox.com", "amazon": "https://www.amazon.com",
+          "instagram": "https://www.instagram.com", "maps": "https://maps.google.com", "google maps": "https://maps.google.com",
+          "drive": "https://drive.google.com", "google drive": "https://drive.google.com", "twitch": "https://www.twitch.tv",
+          "reddit": "https://www.reddit.com"}
+try:  # the owner's own sites (HUD, domain, school/government portals) come from git-ignored local.json
+    import local_cfg as _lc
+    if _lc.DOMAIN and _lc.DOMAIN != "example.com":
+        _SITES.update({"the hud": f"https://hud.{_lc.DOMAIN}", "hud": f"https://hud.{_lc.DOMAIN}",
+                       "my site": f"https://{_lc.DOMAIN}", _lc.DOMAIN.split(".")[0]: f"https://{_lc.DOMAIN}"})
+    _SITES.update({str(k).lower(): str(v) for k, v in dict(_lc.C.get("sites") or {}).items()})
+except Exception:
+    pass
 _KILL = {"notepad": "notepad", "calculator": "CalculatorApp", "calc": "CalculatorApp", "paint": "mspaint",
          "spotify": "Spotify", "task manager": "Taskmgr", "roblox": "RobloxPlayerBeta", "roblox studio": "RobloxStudioBeta",
          "discord": "Discord", "steam": "steam", "fortnite": "FortniteClient-Win64-Shipping", "epic games": "EpicGamesLauncher",
@@ -734,7 +735,7 @@ def _total_failure(stage: str, errors: list):
             urllib.request.urlopen(urllib.request.Request(
                 f"https://ntfy.sh/{topic}", data=msg[:3000].encode(), method="POST",
                 headers={"Title": "Jarvis: everything failed, even Claude", "Priority": "urgent",
-                         "Tags": "rotating_light", "Click": "https://hud.example.com"}), timeout=10).read()
+                         "Tags": "rotating_light", "Click": f"https://hud.{__import__('local_cfg').DOMAIN}"}), timeout=10).read()
     except Exception as e:
         _log(f"total-failure alert not sent: {e}")
     raise RuntimeError(msg)
@@ -1828,7 +1829,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                            f"Failed at: {d['where'][:150]}\nWhy: {d['cause'][:200]}\nLast result: {why2[:200]}")
                     urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{topic}", data=msg.encode(),
                         method="POST", headers={"Title": "Jarvis job failed twice", "Priority": "high",
-                                                "Tags": "warning", "Click": "https://hud.example.com"}), timeout=10).read()
+                                                "Tags": "warning", "Click": f"https://hud.{__import__('local_cfg').DOMAIN}"}), timeout=10).read()
             except Exception as e:
                 _log(f"[{jid}] failure alert not sent: {e}")
             return False, f"{why2} | diagnosed: {d['where'][:80]} - {d['cause'][:120]}"

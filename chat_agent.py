@@ -117,7 +117,7 @@ def awareness(msg: str, pc_py, ocr=None) -> str:
     import free_task as ft
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    parts = ["Current time (user's local): " + datetime.now(ZoneInfo("America/Chicago")).strftime("%A %-I:%M %p"), CAPABILITIES]
+    parts = ["Current time (user's local): " + datetime.now(ZoneInfo(__import__("local_cfg").TZNAME)).strftime("%A %-I:%M %p"), CAPABILITIES]
     try:
         code = base64.b64encode((ft.WHERE_PY + "\nprint(_where())").encode()).decode()
         r = pc_py({"code": code, "timeout": 4})
