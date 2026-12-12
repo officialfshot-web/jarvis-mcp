@@ -197,7 +197,7 @@ def open_intent(goal: str):
 
 def yt_intent(goal: str):
     """(command, arg) when the goal is a plain YouTube request, else None."""
-    g = _clean_goal(goal)
+    g = re.sub(r"^(?:played|plays|playing)\b", "play", _clean_goal(goal))  # speech-to-text often mishears "play"
     if re.search(r"\bplay\b", g) and re.search(r"\b(?:my|one of my|some of my|user'?s?) fav(?:ou?rite)?s?\b", g) \
             and not re.search(r"\b(?:spotify|then|after that|playlist named)\b", g):
         return "favorites", ""
