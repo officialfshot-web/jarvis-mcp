@@ -1097,6 +1097,44 @@ def _recipe_get(key: str, raw: str = "", fill_ins=None):
         return None
 
 
+LAST_JOB = Path("/home/jarvis/work/data/last_job.json")
+APPROVALS = Path("/home/jarvis/work/data/approved_jobs.jsonl")
+_FB_YES = re.compile(r"^(?:yes |yeah |yep )?(?:that|it|this) (?:worked|works)(?: (?:great|perfectly|fine|thanks?|thank you))?$"
+                     r"|^(?:good|nice|great|perfect|awesome) (?:job|work)\b|^(?:perfect|nailed it)$"
+                     r"|^thanks?(?: you)?,? (?:that|it) worked")
+_FB_NO = re.compile(r"^(?:no,? )?(?:that|it|this) (?:didn'?t|did not|doesn'?t|does not) work"
+                    r"|^you didn'?t (?:do it|do that|work)|^(?:no,? )?(?:that'?s|that is) wrong$|^(?:it|that) failed$")
+
+
+def feedback_intent(goal: str):
+    """True = the user says the last job worked, False = it didn't, None = not feedback."""
+    g = _clean_goal(goal)
+    return True if _FB_YES.search(g) else False if _FB_NO.search(g) else None
+
+
+def _feedback(ok: bool) -> str:
+    """Grade the last job: its recipe gets a double-weight outcome, approved runs are kept as memory."""
+    try:
+        last = json.loads(LAST_JOB.read_text())
+    except (OSError, ValueError):
+        return "noted, but I have no recent job to grade"
+    if time.time() - last.get("t", 0) > 3600:
+        return "noted, but the last job was over an hour ago, so I didn't grade it"
+    goal = last["goal"]
+    rec = _recipes()
+    key = _rkey(goal) if _rkey(goal) in rec else _recipe_key(goal)
+    if key:
+        recipematch.approve(recipematch.load_stats(), key, ok)
+    with APPROVALS.open("a") as f:
+        f.write(json.dumps({"t": round(time.time()), "goal": goal, "recipe": key, "ok": ok}) + "\n")
+    college("feedback", "user", goal, "worked" if ok else "failed", ok=ok, recipe=key or "")
+    _log(f"[feedback] {'WORKED' if ok else 'FAILED'} {goal[:80]!r} recipe={key!r}")
+    what = f"'{_clean_goal(goal)[:60]}'"
+    if ok:
+        return f"got it, {what} marked as worked" + (" and its saved steps now count double" if key else "")
+    return f"got it, {what} marked as failed" + (" and its saved steps will be re-planned" if key else "")
+
+
 def _recipe_put(key: str, steps: list) -> None:
     try:
         d = json.loads(PC_RECIPES.read_text())
@@ -1599,7 +1637,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             cached = hit[1]
             how = "" if hit[2] == "exact" else f", {hit[2]} of {hit[0][:60]!r}"
             ok_r = _replay(cached, hit[0])
-            if ok_r and any(st.get("type") in UI_KINDS for st in cached):
+            if ok_r and any(st.get("type") in UI_KINDS for st in cached) and not recipematch.approved(hit[0]):
                 try:
                     title = ui({"type": "title"})[1]
                     screen = str(globals().get("PC", {}).get("ocr", lambda *a, **k: "")("read"))
@@ -1864,6 +1902,13 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
     def dispatch(goal: str, raw: bool) -> str:
         if raw or RAW_CMD.match(goal):
             return raw_run(goal)
+        fb = feedback_intent(goal)
+        if fb is not None:  # "that worked" / "that didn't work": grade the last job, no model, ~1 ms
+            return _feedback(fb)
+        try:
+            LAST_JOB.write_text(json.dumps({"goal": goal, "t": time.time()}))
+        except OSError:
+            pass
         au = audio_intent(goal)
         if au:  # PC volume/mute/output: exact Windows audio API, no model, ~0.5 s (audio.ps1 on the PC)
             t0 = time.time()

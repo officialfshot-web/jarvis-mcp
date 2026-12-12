@@ -51,7 +51,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - code_runs_today L59-64
 - start_code L67-97: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
-## free_task.py (2059 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (2104 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - _clean_goal L137-141: Lowercase, drop voice/polite prefixes ("the user asked by voice from t
 - _q L144-145
 - _chrome L148-150
@@ -109,15 +109,17 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _route L1065-1082: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
 - _recipes L1085-1089
 - _recipe_get L1092-1097: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
-- _recipe_put L1100-1108
-- _recipe_steps L1119-1133: Steps to save as a recipe. A click keeps no coordinates: on replay it 
-- _recipe_drop L1136-1142
-- _profile L1149-1156: the owner's form-filling profile, only for jobs that fill something in (ke
-- _learned L1159-1164
-- _diagnose L1167-1192: Post-mortem of a failed PC job from its real step log: where it failed
-- _learn L1195-1210: After a failed job, a free model writes one short general lesson (max 
-- register L1213-1952: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
-- teach L1958-1966: Save steps (as worked out by Claude Code, the daily doctor) as the rec
+- feedback_intent L1109-1112: True = the user says the last job worked, False = it didn't, None = no
+- _feedback L1115-1135: Grade the last job: its recipe gets a double-weight outcome, approved 
+- _recipe_put L1138-1146
+- _recipe_steps L1157-1171: Steps to save as a recipe. A click keeps no coordinates: on replay it 
+- _recipe_drop L1174-1180
+- _profile L1187-1194: the owner's form-filling profile, only for jobs that fill something in (ke
+- _learned L1197-1202
+- _diagnose L1205-1230: Post-mortem of a failed PC job from its real step log: where it failed
+- _learn L1233-1248: After a failed job, a free model writes one short general lesson (max 
+- register L1251-1997: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- teach L2003-2011: Save steps (as worked out by Claude Code, the daily doctor) as the rec
 
 ## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50
@@ -296,26 +298,32 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _short L31-39
 - register L42-57
 
-## recipematch.py (327 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
+## recipematch.py (411 lines) - Token-free recipe matching: which saved recipe (if any) a new goal should replay.
 - _spell L41-42
 - _norm L45-46
 - _danger L49-50
 - _slot L53-66: g and k equal except one contiguous span (old in k, new in g)? -> (old
 - _swap L69-82: Replace the old span inside step texts; None if it appears nowhere (th
 - find L85-125: -> (matched key, steps to run, how) or None. how = 'exact' | 'paraphra
-- load_stats L138-142
-- _decayed L145-149
-- record L152-160: Add one outcome (kind 'recipe' or 'how') with time decay, and save.
-- forget L163-166: New steps were saved under this key: their history starts with the AI'
-- sim L169-171
-- p_works L174-186: Posterior mean P(recipe works): Beta(1, 1) + evidence from similar rec
-- template_evidence L189-203: (agree, disagree): leave-one-out over the saved recipes. For every pai
-- p_right L206-216: Posterior mean P(a near match of this kind picked the right recipe). F
-- verdict L219-223: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
-- _rung L232-233
-- pick_wait L236-247: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
-- record_wait L250-251
-- same_steps L254-257: Would replaying a have done what the AI did (b)? Strict: any doubt cou
+- load_stats L141-145
+- _decayed L148-152
+- record L155-163: Add one outcome (kind 'recipe' or 'how') with time decay, and save. we
+- approve L166-173: The user said the last run of this recipe worked (ok) or didn't: doubl
+- approved L176-177
+- _stats_cached L183-191: Stats re-read only when the file changed (a stat() call, ~10 microseco
+- vec L197-211: Request as math: L2-normalised counts of character 3-grams of its norm
+- cosine L214-217
+- vector_find L220-244: -> (key, steps, 'vector') when the goal is clearly closest to ONE reci
+- forget L247-250: New steps were saved under this key: their history starts with the AI'
+- sim L253-255
+- p_works L258-270: Posterior mean P(recipe works): Beta(1, 1) + evidence from similar rec
+- template_evidence L273-287: (agree, disagree): leave-one-out over the saved recipes. For every pai
+- p_right L290-300: Posterior mean P(a near match of this kind picked the right recipe). F
+- verdict L303-307: 'replay', 'retire' (exact recipe judged broken) or 'shadow' (let the A
+- _rung L316-317
+- pick_wait L320-331: Wait length for this recipe step: each shorter rung draws p ~ Beta(s+1
+- record_wait L334-335
+- same_steps L338-341: Would replaying a have done what the AI did (b)? Strict: any doubt cou
 
 ## router.py (100 lines) - Jarvis router: one front door for plain-English commands (phone now, glasses/voice later).
 - pick L39-58: -> (tool, arg, how). how = 'rule' or the provider name.

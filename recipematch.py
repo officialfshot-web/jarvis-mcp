@@ -111,7 +111,7 @@ def find(key: str, recipes: dict, raw: str = "", fill_ins=None):
             continue
         scored.append((len(a & b) / len(a | b), k, steps, "paraphrase"))
     if not scored:
-        return None
+        return vector_find(key, recipes)
     scored.sort(key=lambda t: -t[0])
     uniq = []  # recipes with identical steps are one candidate: a tie between duplicates is not ambiguity
     for c in scored:
@@ -122,7 +122,7 @@ def find(key: str, recipes: dict, raw: str = "", fill_ins=None):
     lead = best[0] - (scored[1][0] if len(scored) > 1 else 0.0)
     if best[0] >= TAU and lead >= MARGIN:
         return best[1], best[2], best[3]
-    return None
+    return vector_find(key, recipes)
 
 
 # ---- Bayes layer: is this replay likely to work? (pure math, no AI) ----
@@ -132,7 +132,10 @@ GO = 10 / 11  # replay a near match only if P(right recipe) beats this: a wrong 
 RETIRE = 0.25  # P(works) below this: a failed replay (~1 s, then the AI) no longer pays; exact ones are dropped
 POOL, SIM_MIN = 5.0, 0.3  # similar recipes lend at most 5 pseudo-counts, only if word overlap >= 0.3
 # paraphrase: TAU was calibrated to clear GO (3 wrong ones switch them off); fill-in: 1 of 1 went wrong (~20 agreements on)
-HOW_PRIOR = {"paraphrase": (20.0, 1.0), "fill-in": (1.0, 2.0)}
+# vector: char-trigram cosine, only ever against recipes the user approved ("that worked"), so it starts trusted
+HOW_PRIOR = {"paraphrase": (20.0, 1.0), "fill-in": (1.0, 2.0), "vector": (20.0, 1.0)}
+APPROVAL_WEIGHT = 2.0  # "that worked" / "that didn't work" from the user counts as two outcomes
+VEC_MIN, VEC_MARGIN = 0.80, 0.10
 
 
 def load_stats(path=None):
@@ -149,15 +152,96 @@ def _decayed(c, now):
     return c["s"] * f, c["f"] * f
 
 
-def record(stats, kind, name, ok, now=None, path=None):
-    """Add one outcome (kind 'recipe' or 'how') with time decay, and save."""
+def record(stats, kind, name, ok, now=None, path=None, weight=1.0):
+    """Add one outcome (kind 'recipe' or 'how') with time decay, and save. weight 2 = the user's own verdict."""
     now = now or time.time()
     s, f = _decayed(stats.setdefault(kind, {}).get(name), now)
-    stats[kind][name] = {"s": s + bool(ok), "f": f + (not ok), "t": now}
+    stats[kind][name] = {"s": s + weight * bool(ok), "f": f + weight * (not ok), "t": now}
     p = path or STATS
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(stats))
     tmp.replace(p)
+
+
+def approve(stats, name, ok, path=None):
+    """The user said the last run of this recipe worked (ok) or didn't: double-weight outcome + approval count.
+    Approved recipes can be matched by meaning (vector) and replay without the model screen check."""
+    a = stats.setdefault("approved", {})
+    a[name] = a.get(name, 0) + 1 if ok else 0
+    if not a[name]:
+        a.pop(name)
+    record(stats, "recipe", name, ok, path=path, weight=APPROVAL_WEIGHT)
+
+
+def approved(name, stats=None) -> bool:
+    return bool((stats if stats is not None else _stats_cached()).get("approved", {}).get(name))
+
+
+_SC = {"m": None, "v": {}}
+
+
+def _stats_cached():
+    """Stats re-read only when the file changed (a stat() call, ~10 microseconds)."""
+    try:
+        m = STATS.stat().st_mtime
+    except OSError:
+        return {}
+    if m != _SC["m"]:
+        _SC["m"], _SC["v"] = m, load_stats()
+    return _SC["v"]
+
+
+_VC = {}
+
+
+def vec(text: str) -> dict:
+    """Request as math: L2-normalised counts of character 3-grams of its normalised words (cached)."""
+    v = _VC.get(text)
+    if v is None:
+        t = " " + " ".join(_norm(text)) + " "
+        v = {}
+        for i in range(len(t) - 2):
+            g = t[i:i + 3]
+            v[g] = v.get(g, 0) + 1
+        n = sum(x * x for x in v.values()) ** 0.5 or 1.0
+        v = {k: x / n for k, x in v.items()}
+        if len(_VC) > 5000:
+            _VC.clear()
+        _VC[text] = v
+    return v
+
+
+def cosine(a: dict, b: dict) -> float:
+    if len(a) > len(b):
+        a, b = b, a
+    return sum(x * b.get(k, 0.0) for k, x in a.items())
+
+
+def vector_find(key: str, recipes: dict, stats=None):
+    """-> (key, steps, 'vector') when the goal is clearly closest to ONE recipe the user approved, else None.
+    Same safety guards as paraphrase: action words and numbers must be identical; destructive ones never match."""
+    st = stats if stats is not None else _stats_cached()
+    ok_names = [k for k in st.get("approved", {}) if k in recipes]
+    if not ok_names:
+        return None
+    g = set(_norm(key))
+    q = vec(key)
+    nums = set(re.findall(r"\d+", key))
+    scored = []
+    for k in ok_names:
+        steps = recipes[k]
+        if not isinstance(steps, list) or _danger(steps):
+            continue
+        if (CRIT & g) != (CRIT & set(_norm(k))) or nums != set(re.findall(r"\d+", k)):
+            continue
+        scored.append((cosine(q, vec(k)), k, steps))
+    if not scored:
+        return None
+    scored.sort(key=lambda t: -t[0])
+    lead = scored[0][0] - (scored[1][0] if len(scored) > 1 and not same_steps(scored[1][2], scored[0][2]) else 0.0)
+    if scored[0][0] >= VEC_MIN and lead >= VEC_MARGIN:
+        return scored[0][1], scored[0][2], "vector"
+    return None
 
 
 def forget(stats, name, path=None):
