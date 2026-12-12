@@ -45,15 +45,15 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L532-568
 - start L571-572
 
-## chat_agent.py (179 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
+## chat_agent.py (186 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
 - dolphin L22-29
 - recent_jobs L32-66: The last few PC jobs, AI and instant ones alike: goal, outcome and any
 - history L80-90: The client's history when it has some, else the saved conversation (so
 - save_turn L93-103
 - rules L106-111
-- awareness L114-138: Live context block: the PC's front window + page, what Jarvis did late
-- code_runs_today L141-146
-- start_code L149-179: Coding hand-off: Claude Code works in its own folder (no shell), then 
+- awareness L114-145: Live context block: the PC's front window + page, what Jarvis did late
+- code_runs_today L148-153
+- start_code L156-186: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
 ## free_task.py (2105 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - _clean_goal L138-142: Lowercase, drop voice/polite prefixes ("the user asked by voice from t
@@ -191,6 +191,31 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - jobs_route L489-490
 - learning L497-522: Alert decisions made alone (local memory) vs by asking a free model, t
 - learning_route L525-526
+
+## lifelog.py (301 lines) - Life log: a plain diary of the user's day (places, music, PC, Jarvis jobs, notes) in SQLite, kept on
+- _db L36-41
+- add L44-57: One diary line. dedupe: skip when it repeats this kind's last value (P
+- _meters L60-63
+- place_name L66-68
+- add_place L71-76
+- add_pc L79-84: From the PC's 'window title | url' line: the label is the site's host,
+- _rows L88-91
+- _day L97-112: (start, end, label) for today / yesterday / last night / a weekday / N
+- _clock L115-116
+- _dur L119-121
+- _spans L124-130: [(value, start, seconds)]: each event lasts until the next one of its 
+- _say_list L133-134
+- where L137-148
+- last_at L151-160
+- music L163-169
+- day L172-197
+- screen_time L200-203
+- _state L207-212
+- _say_state L215-218
+- predict L221-247: (state, probability) of the user's most likely next move, or None when
+- usual L250-254
+- summary L257-264: One short line for the chat model's context (cheap: about 30 tokens).
+- answer L287-301: A diary question -> a spoken answer from SQL; None for anything else (
 
 ## local_cfg.py (23 lines) - Site-specific settings (domain, LAN hosts, owner name, home location) live in local.json next to thi
 
@@ -344,7 +369,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (1144 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (1198 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -373,25 +398,27 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - unpublish_app L394-397: Take a published app offline (the app keeps running on the VM).
 - stop_everything L401-411: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
 - _stop_mission L414-422
-- _load_plugins L452-468: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L487-492
-- guarded L495-551: Reject requests from outside Anthropic's ranges, or without the right 
-- _glasses_seen L559-568
-- _ago L571-575
-- _glasses_repo L581-624: The glasses app's GitHub state: newest commit on main and the other br
-- glasses_status L628-670: Meta glasses: is the app talking to Jarvis, what it last did, vision m
-- _warm_vision L676-682: Frames are arriving: make sure the glasses vision model is loaded befo
-- _save_frame L685-702: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L705-724: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L737-797: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _job_start L804-845: POST /job: same body as /gesture, but answers at once with an id; GET 
-- _memory L877-881
-- _remember L889-901
-- chat_reply L911-982: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L985-1000: Glasses lab card: up/down only, nothing else leaves the VM.
-- _fast_reply L1011-1033
-- _needs L1039-1056: When small talk comes in and Jarvis needs something (facts to approve,
-- _chat L1059-1140: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _load_plugins L453-469: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L488-493
+- guarded L496-556: Reject requests from outside Anthropic's ranges, or without the right 
+- _glasses_seen L564-573
+- _ago L576-580
+- _glasses_repo L586-629: The glasses app's GitHub state: newest commit on main and the other br
+- glasses_status L633-675: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _warm_vision L681-687: Frames are arriving: make sure the glasses vision model is loaded befo
+- _save_frame L690-707: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L710-729: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L742-802: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _job_start L809-855: POST /job: same body as /gesture, but answers at once with an id; GET 
+- _memory L887-891
+- _remember L899-911
+- chat_reply L921-992: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L995-1010: Glasses lab card: up/down only, nothing else leaves the VM.
+- _fast_reply L1021-1048
+- _life_post L1051-1069: POST /life from the phone (app or an iOS Shortcuts automation): {"lat"
+- _life_sampler L1072-1084: Every 2 min: the PC's front window/site into the life log (only change
+- _needs L1090-1107: When small talk comes in and Jarvis needs something (facts to approve,
+- _chat L1110-1191: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

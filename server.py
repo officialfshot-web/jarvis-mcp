@@ -433,6 +433,7 @@ ALLOWED_NETS = [
     if n.strip()
 ]
 
+import lifelog  # noqa: E402  (no-AI diary of his day: places, music, PC, jobs)
 import phrases  # noqa: E402  (fixed spoken lines, cached as audio in the glasses app)
 import free_task  # noqa: E402  (free-model PC jobs; zero Claude usage)
 free_task.register(mcp, _pc, KILL, _use_pc)
@@ -528,6 +529,10 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await JSONResponse(await asyncio.to_thread(_lab_up))(scope, receive, send)
             return
+        if scope["path"] == "/life" and scope["method"] == "POST" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await _life_post(scope, receive, send)
+            return
         if scope["path"] == "/phrases" and scope["method"] == "GET" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await JSONResponse({"phrases": phrases.all_phrases()})(scope, receive, send)
@@ -553,7 +558,7 @@ async def guarded(scope, receive, send):
 
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
 GLASSES_SEEN = FRAME.with_name("seen.json")  # last time the glasses app hit each endpoint (epoch seconds)
-GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat", "/job", "/phrases"}
+GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat", "/job", "/phrases", "/life"}
 
 
 def _glasses_seen(kind: str, app: str = "") -> None:
@@ -837,6 +842,11 @@ async def _job_start(scope, receive, send, src):
         except Exception as e:  # noqa: BLE001 - a job must always end, never stay "running"
             r, ok = {"ok": False, "error": str(e)[:200]}, False
         GLASSES_JOBS[jid].update(state="done" if ok else "failed", result=r)
+        try:
+            g = json.loads(bytes(body))
+            lifelog.add("job", g.get("text") or g.get("gesture", ""), "ok" if ok else "failed")
+        except Exception:  # noqa: BLE001
+            pass
         log.info("JOB %s %s %s", src, jid, GLASSES_JOBS[jid]["state"])
 
     task = asyncio.create_task(go())
@@ -1013,11 +1023,16 @@ def _fast_reply(msg: str):
     if fb is not None:
         free_task._feedback(fb)
         return {"reply": phrases.say("good" if fb else "bad"), "action": None}
+    life = lifelog.answer(msg)
+    if life:
+        return {"reply": life, "action": None}
     yt = free_task.yt_intent(msg)
     if yt and yt[0] == "status":
         out = str(free_task.DISPATCH(msg)).split(" (yt ")[0]
         return {"reply": out[:200], "action": None}
     if yt:
+        if yt[0] in ("favorites", "search"):
+            lifelog.add("music", yt[1] or "favourites mix")
         return {"reply": phrases.say(_YT_SAY.get(yt[0], "ack")), "action": msg}
     if free_task.audio_intent(msg):
         return {"reply": phrases.say("audio"), "action": msg}
@@ -1031,6 +1046,42 @@ def _fast_reply(msg: str):
     if talk:
         return {"reply": _needs() or talk, "action": None}
     return None
+
+
+async def _life_post(scope, receive, send):
+    """POST /life from the phone (app or an iOS Shortcuts automation): {"lat","lon"} or {"place": name},
+    optional "leave": true; or {"kind": "note"|"sleep"|"wake"|"workout"|"phone", "value": text}."""
+    body = bytearray()
+    async for chunk in Request(scope, receive).stream():
+        body += chunk
+        if len(body) > 600:
+            await JSONResponse({"error": "too long"}, status_code=413)(scope, receive, send)
+            return
+    try:
+        d = json.loads(bytes(body) or b"{}")
+        if "lat" in d or "place" in d:
+            out = lifelog.add_place(d.get("lat"), d.get("lon"), str(d.get("place") or ""), bool(d.get("leave")))
+        else:
+            lifelog.add(str(d.get("kind", "note")), d.get("value", ""))
+            out = "ok"
+        await JSONResponse({"ok": bool(out), "logged": out})(scope, receive, send)
+    except Exception as e:  # noqa: BLE001
+        await JSONResponse({"error": str(e)[:100]}, status_code=400)(scope, receive, send)
+
+
+def _life_sampler():
+    """Every 2 min: the PC's front window/site into the life log (only changes are stored; no AI)."""
+    import base64
+    code = base64.b64encode((free_task.WHERE_PY + "\nprint(_where())").encode()).decode()
+    while True:
+        try:
+            r = _pc("/py", {"code": code, "timeout": 4}, timeout=6)
+            out = (r.get("stdout") or "").strip() if "error" not in r else ""
+            if out and out != "None":
+                lifelog.add_pc(out)
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(120)
 
 
 _NEED_AT = [0.0]
@@ -1141,4 +1192,7 @@ async def _chat(scope, receive, send, src):
 
 
 if __name__ == "__main__":
+    if os.environ.get("JARVIS_PORT", "8765") == "8765":  # the live server only, not deploy's test copy
+        import threading
+        threading.Thread(target=_life_sampler, daemon=True, name="life-sampler").start()
     uvicorn.run(guarded, host="127.0.0.1", port=int(os.environ.get("JARVIS_PORT", "8765")), access_log=False)

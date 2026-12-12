@@ -125,6 +125,13 @@ def awareness(msg: str, pc_py, ocr=None) -> str:
             parts.append("On the user's Lenovo PC right now, front window | page URL: " + r["stdout"].strip()[:300])
     except Exception:
         pass
+    try:
+        import lifelog
+        day = lifelog.summary()
+        if day:
+            parts.append("His day so far (life log): " + day[:300])
+    except Exception:
+        pass
     jobs = recent_jobs(3)
     if jobs:
         parts.append("What you did lately on his PC (newest last):\n" + jobs)
