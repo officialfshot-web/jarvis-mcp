@@ -52,12 +52,14 @@ YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding 
     (r"^(?:what'?s playing|(?:youtube|yt) status)\??$", "status", 0),
 ]
 
+_YT_RX = [(re.compile(p), c, g) for p, c, g in YT_INTENTS]  # compiled once at import
+
 
 def yt_intent(goal: str):
     """(command, arg) when the goal is a plain YouTube request, else None."""
     g = re.sub(r"[.!]+$", "", goal.strip().lower())
-    for pat, cmd, grp in YT_INTENTS:
-        m = re.match(pat, g)
+    for pat, cmd, grp in _YT_RX:
+        m = pat.match(g)
         if m:
             return cmd, (m.group(grp) if grp else "")
     return None
@@ -311,6 +313,9 @@ BLOCK = [
     (r"\bbcdedit\b|\bvssadmin\b[^|;]*\bdelete\b|\bcipher\b[^|;]*/w|\bstop-computer\b|\brestart-computer\b|\bshutdown(?:\.exe)?\b", "system-level destructive command"),
 ]
 
+# All BLOCK patterns as one compiled regex (one C-level pass); group bN tells which rule hit.
+_BLOCK_RX = re.compile("|".join(f"(?P<b{i}>{p})" for i, (p, _) in enumerate(BLOCK)), re.IGNORECASE)
+
 
 def _log(line: str) -> None:
     try:
@@ -400,10 +405,8 @@ def _apply(text: str, edits: list) -> tuple[str, list]:
 def _blocked(cmd: str, goal: str) -> str | None:
     if "allow destructive" in goal.lower():
         return None
-    for pat, why in BLOCK:
-        if re.search(pat, cmd, re.IGNORECASE):
-            return why
-    return None
+    m = _BLOCK_RX.search(cmd)
+    return BLOCK[int(m.lastgroup[1:])][1] if m else None
 
 
 def _post(url: str, body: dict, headers: dict, timeout: int) -> dict:
