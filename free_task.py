@@ -1226,7 +1226,19 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
     def pyui(code: str, timeout: int = 20) -> tuple[bool, str]:
         """Run pyautogui code on the PC. The agent lives in the user's interactive session, so this is the real desktop."""
         b = base64.b64encode((UI_PY + code).encode()).decode()
-        return run_ps(f"py -c \"import base64;exec(base64.b64decode('{b}'))\" 2>&1", timeout)
+        # fast path: the resident pyworker.py (modules already loaded) answers in ~2 ms instead of a 2.4 s `py -c` start
+        ok, out = run_ps("$d=\"$env:USERPROFILE\\jarvis\"; $k=Get-Content \"$d\\pyworker.key\" -EA SilentlyContinue; "
+                         "try { $r=Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8769/ -Method POST "
+                         f"-Headers @{{'X-Key'=\"$k\"}} -Body '{b}' -TimeoutSec {timeout}; [Console]::Out.Write($r.Content); "
+                         "exit [int]([string]$r.Headers['X-Exit']) } catch { "
+                         "if (-not (Get-NetTCPConnection -LocalPort 8769 -State Listen -EA SilentlyContinue)) { "
+                         "Remove-Item \"$d\\pyworker.key\" -EA SilentlyContinue; "
+                         "Start-Process py -ArgumentList \"`\"$d\\pyworker.py`\"\" -WindowStyle Hidden; 'NOWORKER'; exit 99 }; "
+                         "'error: UI step timed out in the worker: ' + $_.Exception.Message; exit 1 }",
+                         timeout + 5)
+        if "NOWORKER" not in out:
+            return ok, out
+        return run_ps(f"py -c \"import base64;exec(base64.b64decode('{b}'))\" 2>&1", timeout)  # worker starting: old path once
 
     def winctl(*args: str, timeout: int = 25) -> tuple[bool, str]:
         """focus/type via %USERPROFILE%\\jarvis\\winctl.py in the user's session; it self-heals by relaunching the app."""
