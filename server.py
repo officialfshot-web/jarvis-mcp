@@ -906,7 +906,26 @@ LAB_WORDS = re.compile(r"server|\blab\b|proxmox|\bpve|\bvm\b|victus|lenovo|route
 def chat_reply(messages: list) -> dict:
     """Short spoken reply (+ optional PC action) from the free model rotation (Groq, Gemini, ...): no Claude usage."""
     errors, now = [], time.time()
-    try:  # local uncensored chat model on the Victus first
+    if "groq" in free_task.PROVIDERS and not free_task._near_limit("groq"):
+        t0 = time.time()
+        try:  # fastest first: Groq answers in ~0.3-0.8 s; the local model is the backup
+            text, _, tok = free_task.PROVIDERS["groq"](messages, 4, json_mode=True, max_tokens=200, temperature=0.6)
+            free_task._count("groq", tokens=tok)
+            d = json.loads(text[text.find("{"):text.rfind("}") + 1])
+            reply = str(d.get("reply", "")).strip()
+            if reply and not PERSONA_LEAK.search(reply):
+                free_task._health("groq", True, time.time() - t0)
+                nul = lambda v: v if v and str(v).strip().lower() not in ("null", "none", "") else None
+                action, keep, code = nul(d.get("action")), nul(d.get("remember")), nul(d.get("code"))
+                log.info("CHAT groq %.2fs", time.time() - t0)
+                return {"reply": reply[:600], "action": str(action)[:150] if action else None,
+                        "code": str(code)[:500] if code else None,
+                        "remember": str(keep)[:200] if keep else None, "model": "groq"}
+            errors.append("groq: empty or off-persona reply")
+        except Exception as e:
+            free_task._health("groq", False)
+            errors.append(f"groq: {str(e)[:80]}")
+    try:  # local uncensored chat model on the Victus as backup
         if os.environ.get("JARVIS_CHAT_LOCAL", "1") == "0":
             raise RuntimeError("local chat off")
         if "\nRecent jobs (newest last):" in messages[0].get("content", ""):
