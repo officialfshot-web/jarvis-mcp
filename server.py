@@ -999,6 +999,13 @@ async def _chat(scope, receive, send, src):
         return
     facts = _memory()
     system = CHAT_SYSTEM + ("\nSaved facts about the user:\n- " + "\n- ".join(facts) if facts else "")
+    import chat_agent
+    try:  # awareness: PC front window + page, recent jobs, rules, and screen text when he asks about it
+        system += await asyncio.to_thread(chat_agent.awareness, msg, lambda pl: _pc("/py", pl, timeout=6),
+                                          getattr(free_task, "PC", {}).get("ocr"))
+    except Exception as e:
+        log.warning("CHAT awareness failed: %s", str(e)[:120])
+    hist = chat_agent.history(hist)
     if LAB_WORDS.search(msg):
         try:
             system += "\nLive lab status:\n" + (await asyncio.to_thread(lab_status))[:1500]
@@ -1029,6 +1036,10 @@ async def _chat(scope, receive, send, src):
         log.info("CHAT code hand-off: %s", started[:80])
     if r.get("remember"):
         _remember(r["remember"])
+    try:
+        chat_agent.save_turn(msg, str(r.get("reply", "")))
+    except OSError:
+        pass
     log.info("CHAT %s via %s, action=%s", src, r.get("model", "none"), bool(r.get("action")))
     await JSONResponse(r)(scope, receive, send)
 

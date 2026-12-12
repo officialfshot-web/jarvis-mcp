@@ -30,19 +30,29 @@ def dolphin(messages: list, timeout: int = 20, max_tokens: int = 300, temperatur
 
 
 def recent_jobs(n: int = 4) -> str:
-    """The last few PC jobs: goal, outcome and any post-mortem, from Jarvis's own log."""
+    """The last few PC jobs, AI and instant ones alike: goal, outcome and any post-mortem, from Jarvis's own log."""
     try:
         rows = LOG.read_text(errors="ignore").splitlines()[-3000:]
     except OSError:
         return ""
     jobs, order = {}, []
+    fast = re.compile(r"^\S+ (\d\d:\d\d):\d\d \[(quick:\w+|yt|audio|feedback)\] (?:[\d.]+s )?(?:WORKED |FAILED )?"
+                      r"(['\"])(.*?)\3(?: -> .*?)?(?: -> (['\"])(.*)\5)?")
     for l in rows:
+        f = fast.match(l)
+        if f:
+            k = f"fast{len(order)}"
+            jobs[k] = {"t": f.group(1), "goal": re.sub(r"^.*glasses: ", "", f.group(4))[:120],
+                       "end": f"{'graded by you' if f.group(2) == 'feedback' else 'done instantly, no AI'}: "
+                              f"{(f.group(6) or l.split(' -> ')[-1])[:160]}"}
+            order.append(k)
+            continue
         m = re.search(r"\[(\d{8}-\d{6})\] (START goal='(.*?)'|END \w+ (.*)|DIAGNOSIS (.*))$", l)
         if not m:
             continue
         j = m.group(1)
         if m.group(3) is not None:
-            jobs[j] = {"goal": re.sub(r"^.*glasses: ", "", m.group(3))[:120]}
+            jobs[j] = {"t": f"{j[9:11]}:{j[11:13]}", "goal": re.sub(r"^.*glasses: ", "", m.group(3))[:120]}
             order.append(j)
         elif j in jobs and m.group(4) is not None:
             jobs[j]["end"] = m.group(4)[:200]
@@ -51,9 +61,81 @@ def recent_jobs(n: int = 4) -> str:
     out = []
     for j in order[-n:]:
         d = jobs[j]
-        out.append(f"- {j[9:11]}:{j[11:13]} '{d['goal']}' -> {d.get('end', 'still running')}"
+        out.append(f"- '{d['goal']}' -> {d.get('end', 'still running')}"
                    + (f" | post-mortem: {d['why']}" if d.get("why") else ""))
     return "\n".join(out)
+
+
+# ---- awareness: what the chat model is told on every message (no model calls; ~50 ms, OCR only when asked) ----
+HISTORY = Path("/home/jarvis/work/glasses/chat_history.json")
+RULES = Path("/home/jarvis/work/glasses/rules.txt")
+SCREEN_WORDS = re.compile(r"\b(?:screen|page|this (?:site|tab|article|video|song|email|one)|on (?:here|it|my pc|my computer)"
+                          r"|read (?:it|this|that)|summari[sz]e|what (?:am i|is this|does it say|'?s this)|look(?:ing)? at|in front of me)\b", re.I)
+CAPABILITIES = ("What you (Jarvis) can do: open apps and websites on the user's Lenovo PC, control Chrome tabs, play, pause "
+                "and skip music on YouTube Music (and play his favourites), change volume, read his screen, run PC jobs "
+                "and build small apps, check his home lab (Proxmox, the VM, the PCs), watch for things and remind him, and "
+                "hand coding work to Claude Code. PC actions go in the 'action' field; you only see what this prompt tells you.")
+
+
+def history(client_hist: list, keep: int = 24) -> list:
+    """The client's history when it has some, else the saved conversation (so a new session isn't clueless)."""
+    if len(client_hist) >= 4:
+        return client_hist
+    try:
+        saved = json.loads(HISTORY.read_text())
+    except (OSError, ValueError):
+        saved = []
+    if saved and time.time() - saved[-1].get("t", 0) > 6 * 3600:
+        saved = []  # older than 6 h: a new conversation
+    return [{"role": h["role"], "content": h["content"]} for h in saved[-keep:]] + client_hist
+
+
+def save_turn(user: str, reply: str) -> None:
+    try:
+        saved = json.loads(HISTORY.read_text())
+    except (OSError, ValueError):
+        saved = []
+    now = time.time()
+    saved += [{"role": "user", "content": user[:600], "t": now}, {"role": "assistant", "content": reply[:600], "t": now}]
+    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    tmp = HISTORY.with_suffix(".tmp")
+    tmp.write_text(json.dumps(saved[-40:]))
+    tmp.replace(HISTORY)
+
+
+def rules() -> str:
+    try:
+        r = [l.strip("- ").strip() for l in RULES.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    except OSError:
+        return ""
+    return ("\nThe user's standing rules (always follow them):\n- " + "\n- ".join(r[:20])) if r else ""
+
+
+def awareness(msg: str, pc_py, ocr=None) -> str:
+    """Live context block: the PC's front window + page, what Jarvis did lately, and on-screen text when asked."""
+    import base64
+    import free_task as ft
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    parts = ["Current time (user's local): " + datetime.now(ZoneInfo("America/Chicago")).strftime("%A %-I:%M %p"), CAPABILITIES]
+    try:
+        code = base64.b64encode((ft.WHERE_PY + "\nprint(_where())").encode()).decode()
+        r = pc_py({"code": code, "timeout": 4})
+        if "error" not in r and r.get("stdout", "").strip():
+            parts.append("On the user's Lenovo PC right now, front window | page URL: " + r["stdout"].strip()[:300])
+    except Exception:
+        pass
+    jobs = recent_jobs(5)
+    if jobs:
+        parts.append("What you did lately on his PC (newest last):\n" + jobs)
+    if ocr and SCREEN_WORDS.search(msg):
+        try:
+            txt = str(ocr("read"))
+            if txt:
+                parts.append("Text on his screen right now (OCR, may be messy):\n" + txt[:2500])
+        except Exception:
+            pass
+    return "\n" + "\n".join(parts) + rules()
 
 
 def code_runs_today() -> int:
