@@ -197,6 +197,9 @@ def open_intent(goal: str):
 def yt_intent(goal: str):
     """(command, arg) when the goal is a plain YouTube request, else None."""
     g = _clean_goal(goal)
+    if re.search(r"\bplay\b", g) and re.search(r"\b(?:my|one of my|some of my|user'?s?) fav(?:ou?rite)?s?\b", g) \
+            and not re.search(r"\b(?:spotify|then|after that|playlist named)\b", g):
+        return "favorites", ""
     for pat, cmd, grp in _YT_RX:
         m = pat.match(g)
         if m:
@@ -222,15 +225,34 @@ VERIFY_SYS = ("You check whether a PC job really worked, from what is on screen 
 def _verify(goal: str, claim: str, title: str, screen: str, job: dict) -> tuple:
     """Independent check of a claimed UI success against the live screen. -> (verdict, why)."""
     try:
-        d = _call(["gemini", "groq", "gemini2", "openrouter", "qwen", "ollama"],
+        d = _call(["groq", "qwen", "gemini", "gemini2", "openrouter", "ollama"],
                   [{"role": "system", "content": VERIFY_SYS},
                    {"role": "user", "content": f"Goal: {goal}\nThe job says: {claim}\nFront window title: {title}\n"
                                                f"Text on screen (OCR):\n{screen[:3500]}"}],
-                  time.time() + 60, job, "verify", cap=30, escalate=False)
+                  time.time() + 25, job, "verify", cap=8, escalate=False)
         v = str(d.get("achieved", "unsure")).lower()
         return (v if v in ("yes", "no", "unsure") else "unsure"), str(d.get("why", ""))[:160]
     except Exception as e:
         return "unsure", f"verifier unavailable: {str(e)[:80]}"
+
+
+_ERR_RX = re.compile(r"(?im)^\s*(?:error|failed|failure)\b|Traceback \(most recent|TimeoutError|Exception:")
+
+
+def _step_error(out: str) -> bool:
+    """True when a step's output reports an error even though the process exited 0."""
+    return bool(_ERR_RX.search(out or ""))
+
+
+def misses(top: int = 25) -> list:
+    """Most common commands that still needed the AI (from [miss] log lines): turn the repeats into regex rules."""
+    from collections import Counter
+    try:
+        lines = LOG.read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    c = Counter(m.group(1) for l in lines for m in [re.search(r"\[miss\] '(.*)'$", l)] if m)
+    return c.most_common(top)
 
 
 def _proof(outcomes: list) -> str:
@@ -1619,7 +1641,12 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                             screen = str(globals().get("PC", {}).get("ocr", lambda *a, **k: "")("read"))
                         except Exception:
                             screen = ""
-                        v, vwhy = _verify(goal, said, title, screen, job)
+                        urls = [st for st in done_steps if st.get("type") in UI_KINDS]
+                        if urls and all(st.get("type") == "url" for st in urls) and title and title != "?" \
+                                and not re.search(r"^(?:new tab|untitled)|can'?t be reached|not found|error", title, re.I):
+                            v, vwhy = "yes", f"page open, window title: {title[:80]} (no model check needed)"
+                        else:
+                            v, vwhy = _verify(goal, said, title, screen, job)
                         _log(f"[{tid}] VERIFY {v}: {vwhy}")
                         if v == "no":
                             refused += 1
@@ -1681,6 +1708,8 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
                     break
                 t1 = time.time()
                 ok, out = ps_heal(cmd, int(min(60, left - 5)))
+                if ok and kind == "recipe" and _step_error(out):
+                    ok = False  # recipe ran (exit 0) but reported an error, e.g. yt_next TimeoutError
                 _log(f"[{tid}] #{steps_run} {label} {'ok' if ok else 'FAIL'} {time.time() - t1:.1f}s: {cmd[:300]!r} -> {_trim(out, 300)!r}")
                 results.append(f"step {steps_run} ({label}) {'ok' if ok else 'FAILED'}:\n{_trim(out)}")
                 outcomes.append(ok)
@@ -1842,11 +1871,16 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
         yt = _route(goal, yt) or yt
         if yt:  # no model call: saves the free quota for real jobs
             t0 = time.time()
-            ok, out = run_ps(f"& \"{WORKER}\\recipes\\yt_{yt[0]}.ps1\" '{yt[1].replace(chr(39), chr(39) * 2)}' 2>&1", 30)
+            ycmd = f"& \"{WORKER}\\recipes\\yt_{yt[0]}.ps1\" '{yt[1].replace(chr(39), chr(39) * 2)}' 2>&1"
+            ok, out = run_ps(ycmd, 30)
             line = (out.strip().splitlines() or [""])[-1][:180]
+            if not ok or _step_error(line):  # e.g. a page timeout: one quick retry before giving up
+                ok, out = run_ps(ycmd, 30)
+                line = (out.strip().splitlines() or [""])[-1][:180]
             _log(f"[yt] {time.time() - t0:.1f}s {goal[:80]!r} -> {yt} -> {line!r}")
             college("job", "local", goal, line, ok=not line.startswith("error"), mode="yt", secs=round(time.time() - t0))
-            return f"{line} (yt {yt[0]}, no AI, {time.time() - t0:.1f}s)"
+            return ("failed: " if not ok or _step_error(line) else "") + f"{line} (yt {yt[0]}, no AI, {time.time() - t0:.1f}s)"
+        _log(f"[miss] {_clean_goal(goal)[:160]!r}")  # fell through every no-AI path: candidates for new regex rules
         if not BUSY.acquire(blocking=False):
             return "busy: another AI job is running; call cancel_task() to stop just that job, or check last_result() shortly"
         box: list = []

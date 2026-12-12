@@ -51,71 +51,73 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - code_runs_today L59-64
 - start_code L67-97: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
-## free_task.py (2007 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (2041 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - _clean_goal L137-141: Lowercase, drop voice/polite prefixes ("the user asked by voice from t
 - _q L144-145
 - _chrome L148-150
 - quick_intent L153-189: (kind, PowerShell) for commands with one fixed answer: open app/site/U
 - open_intent L192-194
-- yt_intent L197-204: (command, arg) when the goal is a plain YouTube request, else None.
-- _verify L222-233: Independent check of a claimed UI success against the live screen. -> 
-- _proof L236-243: Why a claimed success is NOT backed by the job's own steps ('' = backe
-- audio_intent L246-280: (audio.ps1 command, arg) for a plain PC volume/mute/output request, el
-- _log L459-465
-- _stats L468-472
-- _count L475-488: Bump today's call, rate-limit and token counters for a provider. Keeps
-- _near_limit L491-493
-- _jobs_today L496-503
-- stats_line L506-514: One line for lab_status: today's free-model calls, tokens, rate-limit 
-- _apply L531-541: Apply {old, new} edits in order. One whose old text is missing or not 
-- _blocked L544-548
-- _post L551-555
-- _rules L561-568: Append rule files like design_rules.md (re-read every call so edits ap
-- _groq L571-591: Returns (text, cut_off, tokens_used).
-- _qwen L594-601
-- _groq_models L604-614: Configured Groq models that Groq currently serves, in preference order
-- _gemini L617-634: Returns (text, cut_off, tokens_used).
-- _gemini2 L637-639
-- _ollama L646-655: Local last-resort model on the VM: never rate-limited, slower.
-- _openrouter L658-670: OpenRouter free model (OpenAI-compatible).
-- _claude L679-696: Escalation when every free model failed: Claude Code CLI (the owner's subs
-- _total_failure L703-718: Every free model, local Ollama AND Claude failed: abnormal. Log loudly
-- _json L721-734: Parse a model's JSON reply, tolerating code fences and prose around it
-- _http_err L737-748: (retry_after_seconds, short message) from a provider's error reply.
-- _new_job L751-752
-- college L758-769: Training log for later local models: one JSON line per decision. Trimm
-- wilson_low L772-777: 95% lower bound on a success rate from k of n: a few lucky agreements 
-- _health L783-794: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
-- _sick L797-800: Over half of the last 3-10 calls failed, the latest within 10 min: try
-- _order L803-805: Healthy providers first, keeping the given preference order; sick ones
-- _step_timeout L808-813: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
-- Progress L816-836: Loop guard. Fingerprint each step as hash(front window, step, result w
-- _call L839-890: Long JSON reply from the first provider that works, rotating on errors
-- _ask L893-923: Action mode: next steps from the first provider that works. Returns a 
-- _clean L926-928
-- _trim L931-933
-- _safe_path L936-941: Model-chosen paths must be absolute Windows paths inside the user's pr
-- _files L944-952: {path: content} from a model reply, keeping only safe paths.
-- _tok L955-956
-- _save_job L959-973: Save spec, files (also partial ones and cut-off raw replies) and resul
-- _rkey L982-984
-- _recipe_key L987-993: The saved recipe name this goal would replay (same match as _recipe_ge
-- _college_rows L999-1003
-- _router L1006-1014
-- _mode_model L1017-1024
-- _route_check L1027-1040: Router claimed a goal the regex/recipes did not: one tiny free-model y
-- _route L1043-1060: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
-- _recipes L1063-1067
-- _recipe_get L1070-1075: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
-- _recipe_put L1078-1086
-- _recipe_steps L1097-1111: Steps to save as a recipe. A click keeps no coordinates: on replay it 
-- _recipe_drop L1114-1120
-- _profile L1127-1134: the owner's form-filling profile, only for jobs that fill something in (ke
-- _learned L1137-1142
-- _diagnose L1145-1170: Post-mortem of a failed PC job from its real step log: where it failed
-- _learn L1173-1188: After a failed job, a free model writes one short general lesson (max 
-- register L1191-1900: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
-- teach L1906-1914: Save steps (as worked out by Claude Code, the daily doctor) as the rec
+- yt_intent L197-207: (command, arg) when the goal is a plain YouTube request, else None.
+- _verify L225-236: Independent check of a claimed UI success against the live screen. -> 
+- _step_error L242-244: True when a step's output reports an error even though the process exi
+- misses L247-255: Most common commands that still needed the AI (from [miss] log lines):
+- _proof L258-265: Why a claimed success is NOT backed by the job's own steps ('' = backe
+- audio_intent L268-302: (audio.ps1 command, arg) for a plain PC volume/mute/output request, el
+- _log L481-487
+- _stats L490-494
+- _count L497-510: Bump today's call, rate-limit and token counters for a provider. Keeps
+- _near_limit L513-515
+- _jobs_today L518-525
+- stats_line L528-536: One line for lab_status: today's free-model calls, tokens, rate-limit 
+- _apply L553-563: Apply {old, new} edits in order. One whose old text is missing or not 
+- _blocked L566-570
+- _post L573-577
+- _rules L583-590: Append rule files like design_rules.md (re-read every call so edits ap
+- _groq L593-613: Returns (text, cut_off, tokens_used).
+- _qwen L616-623
+- _groq_models L626-636: Configured Groq models that Groq currently serves, in preference order
+- _gemini L639-656: Returns (text, cut_off, tokens_used).
+- _gemini2 L659-661
+- _ollama L668-677: Local last-resort model on the VM: never rate-limited, slower.
+- _openrouter L680-692: OpenRouter free model (OpenAI-compatible).
+- _claude L701-718: Escalation when every free model failed: Claude Code CLI (the owner's subs
+- _total_failure L725-740: Every free model, local Ollama AND Claude failed: abnormal. Log loudly
+- _json L743-756: Parse a model's JSON reply, tolerating code fences and prose around it
+- _http_err L759-770: (retry_after_seconds, short message) from a provider's error reply.
+- _new_job L773-774
+- college L780-791: Training log for later local models: one JSON line per decision. Trimm
+- wilson_low L794-799: 95% lower bound on a success rate from k of n: a few lucky agreements 
+- _health L805-816: Same moving-average math as alerts.py: m += a*d, v = (1-a)(v + a*d^2),
+- _sick L819-822: Over half of the last 3-10 calls failed, the latest within 10 min: try
+- _order L825-827: Healthy providers first, keeping the given preference order; sick ones
+- _step_timeout L830-835: Short action replies: a hung provider is cut at m + 4 sigma (floor 10s
+- Progress L838-858: Loop guard. Fingerprint each step as hash(front window, step, result w
+- _call L861-912: Long JSON reply from the first provider that works, rotating on errors
+- _ask L915-945: Action mode: next steps from the first provider that works. Returns a 
+- _clean L948-950
+- _trim L953-955
+- _safe_path L958-963: Model-chosen paths must be absolute Windows paths inside the user's pr
+- _files L966-974: {path: content} from a model reply, keeping only safe paths.
+- _tok L977-978
+- _save_job L981-995: Save spec, files (also partial ones and cut-off raw replies) and resul
+- _rkey L1004-1006
+- _recipe_key L1009-1015: The saved recipe name this goal would replay (same match as _recipe_ge
+- _college_rows L1021-1025
+- _router L1028-1036
+- _mode_model L1039-1046
+- _route_check L1049-1062: Router claimed a goal the regex/recipes did not: one tiny free-model y
+- _route L1065-1082: Shadow-runs the TF-IDF router next to the regex/recipes and logs agree
+- _recipes L1085-1089
+- _recipe_get L1092-1097: -> (matched key, steps, how) via recipematch (exact / paraphrase / fil
+- _recipe_put L1100-1108
+- _recipe_steps L1119-1133: Steps to save as a recipe. A click keeps no coordinates: on replay it 
+- _recipe_drop L1136-1142
+- _profile L1149-1156: the owner's form-filling profile, only for jobs that fill something in (ke
+- _learned L1159-1164
+- _diagnose L1167-1192: Post-mortem of a failed PC job from its real step log: where it failed
+- _learn L1195-1210: After a failed job, a free model writes one short general lesson (max 
+- register L1213-1934: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- teach L1940-1948: Save steps (as worked out by Claude Code, the daily doctor) as the rec
 
 ## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50
