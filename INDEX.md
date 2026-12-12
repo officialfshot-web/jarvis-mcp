@@ -265,11 +265,11 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
-## phrases.py (103 lines) - Jarvis's fixed spoken lines. The glasses app downloads all of them (GET /phrases) and saves each one
-- say L57-62: A random line from one category, never the same one twice in a row.
-- all_phrases L65-72
-- _greeting L75-77
-- small_talk L95-103: A whole-message greeting, thanks, goodbye, etc. -> a spoken line; anyt
+## phrases.py (114 lines) - Jarvis's fixed spoken lines. The glasses app downloads all of them (GET /phrases) and saves each one
+- say L68-73: A random line from one category, never the same one twice in a row.
+- all_phrases L76-83
+- _greeting L86-88
+- small_talk L106-114: A whole-message greeting, thanks, goodbye, etc. -> a spoken line; anyt
 
 ## plugins/active/glasses_vision.py (372 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
 - sigmoid L29-30
@@ -344,7 +344,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (1121 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (1144 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -390,7 +390,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - chat_reply L911-982: Short spoken reply (+ optional PC action) from the free model rotation
 - _lab_up L985-1000: Glasses lab card: up/down only, nothing else leaves the VM.
 - _fast_reply L1011-1033
-- _chat L1036-1117: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _needs L1039-1056: When small talk comes in and Jarvis needs something (facts to approve,
+- _chat L1059-1140: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

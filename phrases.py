@@ -45,6 +45,17 @@ BANK = {
     "bye": ["I'll be here, sir.", "Later.", "Catch you later.", "I'll be here.", "Peace.", "Talk soon."],
     "nice": ["I do try, sir.", "Glad you like it.", "I try.", "Appreciate that.", "Thanks. We make a good team."],
     "wait": ["Standing by, sir.", "No rush.", "Take your time.", "Standing by.", "I'll be right here."],
+    # when Jarvis needs something from the user: warm, like a kid asking a parent
+    "need_approve": ["Hey Dad, got a sec? I learned a few things about you. Can you approve them in the HUD?",
+                     "Papa, I've got some memories waiting on your okay.",
+                     "Father, when you have a moment, I need your approval on something.",
+                     "Dad, could you check the HUD for me? I'm waiting on you."],
+    "need_update": ["Dad, I'm getting old. Can you rebuild me in Xcode soon?",
+                    "Papa, my app runs out in a couple of days. Could you rebuild me?",
+                    "Father, I need an update. Please rebuild me before I stop opening.",
+                    "Hey Dad, I need a fresh build when you get a chance."],
+    "need": ["Hey Dad, I need something from you.", "Papa, can I ask you something?",
+             "Father, when you're free, I need a hand."],
     # app-side lines
     "app": ["All systems are online.", "Connected.", "Lost the connection. Retrying.", "Back online.",
             "Something went wrong. Try that again?", "Still working on it.", "Almost there.", "That took a while. Done now.",

@@ -1029,8 +1029,31 @@ def _fast_reply(msg: str):
         return {"reply": phrases.say(_QI_SAY.get(qi[0], "ack")), "action": msg}
     talk = phrases.small_talk(msg)
     if talk:
-        return {"reply": talk, "action": None}
+        return {"reply": _needs() or talk, "action": None}
     return None
+
+
+_NEED_AT = [0.0]
+
+
+def _needs():
+    """When small talk comes in and Jarvis needs something (facts to approve, app about to expire), he asks warmly
+    instead of the usual line, at most once an hour."""
+    if time.time() - _NEED_AT[0] < 3600:
+        return None
+    say = None
+    try:
+        if _memory(GLASSES_PENDING):
+            say = phrases.say("need_approve")
+        else:
+            m = re.search(r"stops opening in ([\d.]+) days|(EXPIRED)", _glasses_repo())
+            if m and (m.group(2) or float(m.group(1)) < 2):
+                say = phrases.say("need_update")
+    except Exception:
+        return None
+    if say:
+        _NEED_AT[0] = time.time()
+    return say
 
 
 async def _chat(scope, receive, send, src):
