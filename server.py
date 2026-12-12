@@ -433,6 +433,7 @@ ALLOWED_NETS = [
     if n.strip()
 ]
 
+import phrases  # noqa: E402  (fixed spoken lines, cached as audio in the glasses app)
 import free_task  # noqa: E402  (free-model PC jobs; zero Claude usage)
 free_task.register(mcp, _pc, KILL, _use_pc)
 import vm_task  # noqa: E402  (free-model VM jobs; zero Claude usage)
@@ -527,6 +528,10 @@ async def guarded(scope, receive, send):
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await JSONResponse(await asyncio.to_thread(_lab_up))(scope, receive, send)
             return
+        if scope["path"] == "/phrases" and scope["method"] == "GET" and GLASSES and \
+                secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
+            await JSONResponse({"phrases": phrases.all_phrases()})(scope, receive, send)
+            return
         if scope["path"] == "/chat" and scope["method"] == "POST" and GLASSES and \
                 secrets.compare_digest(headers.get(b"authorization", b""), GLASSES):
             await _chat(scope, receive, send, src)
@@ -548,7 +553,7 @@ async def guarded(scope, receive, send):
 
 FRAME = Path("/home/jarvis/work/glasses/latest.jpg")
 GLASSES_SEEN = FRAME.with_name("seen.json")  # last time the glasses app hit each endpoint (epoch seconds)
-GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat", "/job"}
+GLASSES_PATHS = {"/frame", "/look", "/gesture", "/lab", "/chat", "/job", "/phrases"}
 
 
 def _glasses_seen(kind: str, app: str = "") -> None:
@@ -998,30 +1003,33 @@ def _lab_up() -> dict:
 # Fixed commands answer with a fixed line (no model, ~5 ms) and the app runs them; short fixed lines also stay in the
 # app's voice cache, so after the first time they play with no ElevenLabs call. Questions with one exact answer
 # (PC info, what's playing) are run here and the answer itself is the reply.
-_YT_SAY = {"favorites": "Playing your favourites.", "pause": "Pausing.", "resume": "Resuming.", "next": "Skipping.",
-           "previous": "Going back.", "prev": "Going back.", "stop": "Stopping the music.", "search": "Playing it now."}
-_QI_SAY = {"open": "Opening it now.", "key": "Done.", "close": "Closing it.", "search": "Searching now."}
+_YT_SAY = {"favorites": "favorites", "pause": "pause", "resume": "resume", "next": "next",
+           "previous": "previous", "prev": "previous", "stop": "stop", "search": "play"}
+_QI_SAY = {"open": "open", "key": "key", "close": "close", "search": "search"}
 
 
 def _fast_reply(msg: str):
     fb = free_task.feedback_intent(msg)
     if fb is not None:
         free_task._feedback(fb)
-        return {"reply": "Noted, thanks." if fb else "Noted. I'll re-plan that next time.", "action": None}
+        return {"reply": phrases.say("good" if fb else "bad"), "action": None}
     yt = free_task.yt_intent(msg)
     if yt and yt[0] == "status":
         out = str(free_task.DISPATCH(msg)).split(" (yt ")[0]
         return {"reply": out[:200], "action": None}
     if yt:
-        return {"reply": _YT_SAY.get(yt[0], "On it."), "action": msg}
+        return {"reply": phrases.say(_YT_SAY.get(yt[0], "ack")), "action": msg}
     if free_task.audio_intent(msg):
-        return {"reply": "Sure.", "action": msg}
+        return {"reply": phrases.say("audio"), "action": msg}
     qi = free_task.quick_intent(msg)
     if qi and qi[0] == "info":
         out = re.sub(r"\s*\(info, no AI.*$", "", str(free_task.DISPATCH(msg)))
         return {"reply": out[:300], "action": None}
     if qi:
-        return {"reply": _QI_SAY.get(qi[0], "On it."), "action": msg}
+        return {"reply": phrases.say(_QI_SAY.get(qi[0], "ack")), "action": msg}
+    talk = phrases.small_talk(msg)
+    if talk:
+        return {"reply": talk, "action": None}
     return None
 
 

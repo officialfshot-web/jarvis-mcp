@@ -265,6 +265,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - stop L230-249
 - main L252-319
 
+## phrases.py (103 lines) - Jarvis's fixed spoken lines. The glasses app downloads all of them (GET /phrases) and saves each one
+- say L57-62: A random line from one category, never the same one twice in a row.
+- all_phrases L65-72
+- _greeting L75-77
+- small_talk L95-103: A whole-message greeting, thanks, goodbye, etc. -> a spoken line; anyt
+
 ## plugins/active/glasses_vision.py (372 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
 - sigmoid L29-30
 - entropy L32-33
@@ -338,7 +344,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (1113 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (1121 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -367,24 +373,24 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - unpublish_app L394-397: Take a published app offline (the app keeps running on the VM).
 - stop_everything L401-411: EMERGENCY STOP (kill switch). Use when the user says stop everything, 
 - _stop_mission L414-422
-- _load_plugins L451-467: Load approved plugins only: each file's sha256 must match what the HUD
-- _ip_allowed L486-491
-- guarded L494-546: Reject requests from outside Anthropic's ranges, or without the right 
-- _glasses_seen L554-563
-- _ago L566-570
-- _glasses_repo L576-619: The glasses app's GitHub state: newest commit on main and the other br
-- glasses_status L623-665: Meta glasses: is the app talking to Jarvis, what it last did, vision m
-- _warm_vision L671-677: Frames are arriving: make sure the glasses vision model is loaded befo
-- _save_frame L680-697: Glasses test app: keep only the newest JPEG (overwrite, no history), o
-- _look L700-719: Glasses app asks about its newest frame; free models on the Victus ans
-- _gesture L732-792: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
-- _job_start L799-840: POST /job: same body as /gesture, but answers at once with an id; GET 
-- _memory L872-876
-- _remember L884-896
-- chat_reply L906-977: Short spoken reply (+ optional PC action) from the free model rotation
-- _lab_up L980-995: Glasses lab card: up/down only, nothing else leaves the VM.
-- _fast_reply L1006-1025
-- _chat L1028-1109: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _load_plugins L452-468: Load approved plugins only: each file's sha256 must match what the HUD
+- _ip_allowed L487-492
+- guarded L495-551: Reject requests from outside Anthropic's ranges, or without the right 
+- _glasses_seen L559-568
+- _ago L571-575
+- _glasses_repo L581-624: The glasses app's GitHub state: newest commit on main and the other br
+- glasses_status L628-670: Meta glasses: is the app talking to Jarvis, what it last did, vision m
+- _warm_vision L676-682: Frames are arriving: make sure the glasses vision model is loaded befo
+- _save_frame L685-702: Glasses test app: keep only the newest JPEG (overwrite, no history), o
+- _look L705-724: Glasses app asks about its newest frame; free models on the Victus ans
+- _gesture L737-797: Glasses app hand gesture -> whitelisted action on the Lenovo (kill swi
+- _job_start L804-845: POST /job: same body as /gesture, but answers at once with an id; GET 
+- _memory L877-881
+- _remember L889-901
+- chat_reply L911-982: Short spoken reply (+ optional PC action) from the free model rotation
+- _lab_up L985-1000: Glasses lab card: up/down only, nothing else leaves the VM.
+- _fast_reply L1011-1033
+- _chat L1036-1117: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
