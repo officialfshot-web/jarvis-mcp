@@ -111,6 +111,14 @@ def rules() -> str:
     return ("\nThe user's standing rules (always follow them):\n- " + "\n- ".join(r[:20])) if r else ""
 
 
+# Questions about how Jarvis works load a private summary (~600 tokens) for that one turn only.
+ARCH_WORDS = re.compile(r"how (?:do|does|did) (?:you|jarvis) (?:work|think|learn|know|remember|see|read|hear|decide|run)|"
+                        r"how (?:are|were) you (?:built|made|set up)|your (?:architecture|brain|code|setup|system|models?)|"
+                        r"what (?:happens|do you do) when i|what (?:model|ai) (?:are you|do you use)|which model|"
+                        r"what runs (?:you|on)|how fast are you|how smart are you|explain yourself", re.I)
+ARCH_FILE = Path.home() / "work" / "glasses" / "architecture.txt"  # private: not in the public repo
+
+
 def awareness(msg: str, pc_py, ocr=None) -> str:
     """Live context block: the PC's front window + page, what Jarvis did lately, and on-screen text when asked."""
     import base64
@@ -132,6 +140,11 @@ def awareness(msg: str, pc_py, ocr=None) -> str:
             parts.append("His day so far (life log): " + day[:300])
     except Exception:
         pass
+    if ARCH_WORDS.search(msg):
+        try:
+            parts.append(ARCH_FILE.read_text()[:3000])
+        except OSError:
+            pass
     jobs = recent_jobs(3)
     if jobs:
         parts.append("What you did lately on his PC (newest last):\n" + jobs)

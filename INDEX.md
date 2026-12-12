@@ -45,15 +45,15 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L532-568
 - start L571-572
 
-## chat_agent.py (186 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
+## chat_agent.py (199 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
 - dolphin L22-29
 - recent_jobs L32-66: The last few PC jobs, AI and instant ones alike: goal, outcome and any
 - history L80-90: The client's history when it has some, else the saved conversation (so
 - save_turn L93-103
 - rules L106-111
-- awareness L114-145: Live context block: the PC's front window + page, what Jarvis did late
-- code_runs_today L148-153
-- start_code L156-186: Coding hand-off: Claude Code works in its own folder (no shell), then 
+- awareness L122-158: Live context block: the PC's front window + page, what Jarvis did late
+- code_runs_today L161-166
+- start_code L169-199: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
 ## free_task.py (2105 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - _clean_goal L138-142: Lowercase, drop voice/polite prefixes ("the user asked by voice from t
