@@ -51,7 +51,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - code_runs_today L59-64
 - start_code L67-97: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
-## free_task.py (2053 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
+## free_task.py (2059 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - _clean_goal L137-141: Lowercase, drop voice/polite prefixes ("the user asked by voice from t
 - _q L144-145
 - _chrome L148-150
@@ -116,8 +116,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _learned L1159-1164
 - _diagnose L1167-1192: Post-mortem of a failed PC job from its real step log: where it failed
 - _learn L1195-1210: After a failed job, a free model writes one short general lesson (max 
-- register L1213-1946: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
-- teach L1952-1960: Save steps (as worked out by Claude Code, the daily doctor) as the rec
+- register L1213-1952: pc(path, payload, timeout) -> dict is server._pc (the pc_run_powershel
+- teach L1958-1966: Save steps (as worked out by Claude Code, the daily doctor) as the rec
 
 ## hud.py (419 lines) - Jarvis HUD: live view of missions, agent activity, the PC screen and lab health.
 - authorized L39-50

@@ -1226,7 +1226,13 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
     def pyui(code: str, timeout: int = 20) -> tuple[bool, str]:
         """Run pyautogui code on the PC. The agent lives in the user's interactive session, so this is the real desktop."""
         b = base64.b64encode((UI_PY + code).encode()).decode()
-        # fast path: the resident pyworker.py (modules already loaded) answers in ~2 ms instead of a 2.4 s `py -c` start
+        # fastest: the agent hands the code straight to the worker (no powershell.exe start at all)
+        r = pc("/py", {"code": b, "timeout": timeout}, timeout=timeout + 10)
+        if "error" not in r:
+            return r.get("exit_code") in (0, None), f"exit {r.get('exit_code')}\n{_clean(r.get('stdout', ''))}"
+        if not re.search(r"noworker|unknown endpoint|HTTP 500", str(r["error"])):
+            return False, f"error: {r['error']}"  # timeout/unreachable: never re-run a step that may have happened
+        # next: the resident pyworker.py (modules already loaded) answers in ~2 ms instead of a 2.4 s `py -c` start
         ok, out = run_ps("$d=\"$env:USERPROFILE\\jarvis\"; $k=Get-Content \"$d\\pyworker.key\" -EA SilentlyContinue; "
                          "try { $r=Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8769/ -Method POST "
                          f"-Headers @{{'X-Key'=\"$k\"}} -Body '{b}' -TimeoutSec {timeout}; [Console]::Out.Write($r.Content); "
@@ -1277,7 +1283,7 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             else:
                 act = f"g.write({str(step.get('text', ''))!r},interval=0.01);print('typed')"
             ok, out = pyui(WHERE_PY + f"_b=_where()\nif {prev!r} and _b!={prev!r}:\n print('CHANGED:'+_b)\n"
-                           f"else:\n {act}\n time.sleep(0.5)\n print('FRONT:'+_where())\n", 60)
+                           f"else:\n {act}\n time.sleep(0.15)\n print('FRONT:'+_where())\n", 60)
             m = re.search(r"CHANGED:(.*)", out)
             if m:
                 LAST["w"] = m.group(1).strip()

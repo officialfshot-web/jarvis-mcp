@@ -110,6 +110,7 @@ function Handle($path, $a) {
       [JIn]::Keys([uint16[]]$codes); return @{ ok = $true }
     }
     '/run' { return Invoke-PS ([string]$a.command) ([int]$(if ($a.timeout) { $a.timeout } else { 120 })) }
+    '/py' { $ProgressPreference='SilentlyContinue'; $k=Get-Content "$env:USERPROFILE\jarvis\pyworker.key" -EA SilentlyContinue; if (-not $k) { return @{ error = 'noworker' } }; try { $r=Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8769/ -Method POST -Headers @{'X-Key'="$k"} -Body ([string]$a.code) -TimeoutSec ([int]$a.timeout); return @{ exit_code = [int]([string]$r.Headers['X-Exit']); stdout = $r.Content; stderr = '' } } catch { if (-not (Get-NetTCPConnection -LocalPort 8769 -State Listen -EA SilentlyContinue)) { return @{ error = 'noworker' } }; return @{ exit_code = 1; stdout = "error: UI step timed out in the worker: $($_.Exception.Message)"; stderr = '' } } }
     '/ping' { return @{ ok = $true; host = $env:COMPUTERNAME } }
     default { throw "unknown endpoint $path" }
   }
