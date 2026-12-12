@@ -361,7 +361,7 @@ UIA_LIST_PY = ("import uiautomation as a,json,time\n"
 UI_PY = ("import pyautogui as g,sys,ctypes;U=ctypes.windll.user32;U.OpenInputDesktop.restype=ctypes.c_void_p;"
          "U.SwitchDesktop.argtypes=[ctypes.c_void_p];_d=U.OpenInputDesktop(0,0,256);"
          "_d and U.SwitchDesktop(_d) or (print('failed: the PC is locked, sign in on the Lenovo first'),sys.exit(1));"
-         "g.FAILSAFE=False;W,H=g.size()\n"
+         "g.FAILSAFE=False;g.PAUSE=0.02;W,H=g.size()\n"
          # pygetwindow raises NameError when no window has focus (e.g. after Explorer relaunches): treat as ''
          "import pygetwindow as _pw\ndef _safe_title(_f=_pw.getActiveWindowTitle):\n try: return _f()\n"
          " except Exception: return ''\n_pw.getActiveWindowTitle=_safe_title\n")
