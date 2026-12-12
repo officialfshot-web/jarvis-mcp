@@ -55,9 +55,42 @@ YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding 
 _YT_RX = [(re.compile(p), c, g) for p, c, g in YT_INTENTS]  # compiled once at import
 
 
+_APPS = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint", "explorer": "explorer",
+         "file explorer": "explorer", "files": "explorer", "task manager": "taskmgr", "settings": "ms-settings:",
+         "spotify": "spotify:", "control panel": "control", "command prompt": "cmd", "cmd": "cmd",
+         "powershell": "powershell", "terminal": "wt", "snipping tool": "ms-screenclip:", "chrome": "chrome"}
+_SITES = {"youtube": "https://www.youtube.com", "youtube music": "https://music.youtube.com", "gmail": "https://mail.google.com",
+          "google": "https://www.google.com", "github": "https://github.com", "netflix": "https://www.netflix.com",
+          "the hud": "https://hud.example.com", "hud": "https://hud.example.com", "claude": "https://claude.ai"}
+_OPEN_RX = re.compile(r"^(?:open|launch|start|pull up|bring up|go to)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)"
+                      r"(?:\s+(?:app|website|site|page))?(?:\s+(?:in|on)\s+(?:chrome|the browser|my pc|the pc))?$")
+_URL_RX = re.compile(r"^(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?$")
+
+
+def _clean_goal(goal: str) -> str:
+    """Lowercase, drop voice/polite prefixes ("the user asked by voice from their glasses:", "please", "jarvis")."""
+    g = _AU_PREFIX.sub("", goal.strip().lower()).strip()
+    return re.sub(r"[.!?]+$", "", g)
+
+
+def open_intent(goal: str):
+    """PowerShell command for a plain "open X" request (known app, known site or a URL), else None. No AI."""
+    m = _OPEN_RX.match(_clean_goal(goal))
+    if not m:
+        return None
+    x = m.group(1).strip()
+    url = _SITES.get(x) or (x if _URL_RX.match(x) else None)
+    if url:
+        url = url if url.startswith("http") else "https://" + url
+        return f"Start-Process chrome -ArgumentList '--profile-directory=Default','{url}'; 'opened {url}'"
+    if x in _APPS:
+        return f"Start-Process '{_APPS[x]}'; 'opened {x}'"
+    return None
+
+
 def yt_intent(goal: str):
     """(command, arg) when the goal is a plain YouTube request, else None."""
-    g = re.sub(r"[.!]+$", "", goal.strip().lower())
+    g = _clean_goal(goal)
     for pat, cmd, grp in _YT_RX:
         m = pat.match(g)
         if m:
@@ -1689,6 +1722,14 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             _log(f"[audio] {time.time() - t0:.1f}s {goal[:80]!r} -> {au} -> {line[:180]!r}")
             college("job", "local", goal, line, ok=not bad, mode="audio", secs=round(time.time() - t0))
             return ("failed: " if bad else "") + f"{line} (audio, no AI, {time.time() - t0:.1f}s)"
+        op = open_intent(goal)
+        if op:  # "open notepad" / "open youtube" / "go to example.com": one Start-Process, no model
+            t0 = time.time()
+            ok, out = run_ps(op + " 2>&1", 20)
+            line = (out.strip().splitlines() or ["error: no reply"])[-1][:180]
+            _log(f"[open] {time.time() - t0:.1f}s {goal[:80]!r} -> {line!r}")
+            college("job", "local", goal, line, ok=ok, mode="open", secs=round(time.time() - t0))
+            return ("" if ok else "failed: ") + f"{line} (open, no AI, {time.time() - t0:.1f}s)"
         yt = yt_intent(goal)
         yt = _route(goal, yt) or yt
         if yt:  # no model call: saves the free quota for real jobs
