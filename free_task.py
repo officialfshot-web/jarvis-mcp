@@ -44,12 +44,21 @@ YT_INTENTS = [  # (pattern on the lowercased goal, yt.py command, group holding 
     (r"^play (?:me )?(?:one of |some(?:thing)? (?:of |from )?)?my (?:fav(?:ou?rite)?s?|recap)(?: songs?| music)?$"
      r"|^play (?:me )?something i like$|^(?:youtube|yt) favorites$", "favorites", 0),
     (r"^play (?:my )?(?:youtube|yt)(?: home(?:page)?| feed)?$|^(?:youtube|yt) play_home$", "play_home", 0),
-    (r"^(?:pause|stop playing) (?:the )?(?:youtube|yt|video|music)$|^(?:youtube|yt) pause$", "pause", 0),
-    (r"^(?:resume|unpause|continue) (?:the )?(?:youtube|yt|video|music)$|^(?:youtube|yt) resume$", "resume", 0),
-    (r"^(?:next|skip)(?: (?:youtube|yt))?(?: video| song)?$|^(?:youtube|yt) next$", "next", 0),
+    (r"^(?:pause|stop playing) (?:the |my |this )?(?:youtube|yt|video|music|song)(?: on .+)?$"
+     r"|^stop (?:the |my |this )?(?:music|song|video)(?: on .+)?$"
+     r"|^(?:youtube|yt) pause$|^pause$", "pause", 0),
+    (r"^(?:resume|unpause|continue|keep playing) (?:the |my )?(?:youtube|yt|video|music|song)(?: on .+)?$"
+     r"|^(?:youtube|yt) resume$|^(?:resume|unpause)$", "resume", 0),
+    (r"^(?:next|skip)(?: (?:this|the|current|currently playing))*(?: (?:youtube|yt))?(?: video| song| track)?"
+     r"(?: (?:on|in) .+)?$|^(?:youtube|yt) next$|^(?:play )?(?:the )?next (?:song|video|track)$", "next", 0),
+    (r"^(?:open |go to )?(?:youtube|yt)(?: music)? and play (?:me )?(?:a |one of |some )?(?:my |the user'?s? |user )?"
+     r"fav(?:ou?rite)?s?(?: songs?| music)?$", "favorites", 0),
+    (r"^(?:open |go to )?(?:youtube|yt)(?: music)? and (?:play|search(?: for)?) (.+)$", "search", 1),
     (r"^(?:youtube |yt )?volume (?:to )?(\d{1,3})%?$", "volume", 1),
-    (r"^(?:stop|close|quit) (?:youtube|yt)$|^(?:youtube|yt) stop$", "stop", 0),
-    (r"^(?:what'?s playing|(?:youtube|yt) status)\??$", "status", 0),
+    (r"^(?:stop|close|quit) (?:the )?(?:youtube|yt)(?: music)?(?: tab)?$|^(?:youtube|yt) stop$"
+     r"|^close (?:the )?music tab$", "stop", 0),
+    (r"^(?:what'?s playing|(?:youtube|yt) status|what (?:song|video) is (?:this|playing)|what'?s this song"
+     r"|what song is on)\??$", "status", 0),
 ]
 
 _YT_RX = [(re.compile(p), c, g) for p, c, g in YT_INTENTS]  # compiled once at import
@@ -59,33 +68,130 @@ _APPS = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "m
          "file explorer": "explorer", "files": "explorer", "task manager": "taskmgr", "settings": "ms-settings:",
          "spotify": "spotify:", "control panel": "control", "command prompt": "cmd", "cmd": "cmd",
          "powershell": "powershell", "terminal": "wt", "snipping tool": "ms-screenclip:", "chrome": "chrome"}
-_SITES = {"youtube": "https://www.youtube.com", "youtube music": "https://music.youtube.com", "gmail": "https://mail.google.com",
-          "google": "https://www.google.com", "github": "https://github.com", "netflix": "https://www.netflix.com",
-          "the hud": "https://hud.example.com", "hud": "https://hud.example.com", "claude": "https://claude.ai"}
-_OPEN_RX = re.compile(r"^(?:open|launch|start|pull up|bring up|go to)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)"
-                      r"(?:\s+(?:app|website|site|page))?(?:\s+(?:in|on)\s+(?:chrome|the browser|my pc|the pc))?$")
-_URL_RX = re.compile(r"^(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?$")
+_SITES = {"youtube": "https://www.youtube.com", "youtube music": "https://music.youtube.com", "yt music": "https://music.youtube.com",
+          "gmail": "https://mail.google.com", "my email": "https://mail.google.com", "google": "https://www.google.com",
+          "github": "https://github.com", "netflix": "https://www.netflix.com", "the hud": "https://hud.example.com",
+          "hud": "https://hud.example.com", "claude": "https://claude.ai", "chatgpt": "https://chatgpt.com",
+          "roblox": "https://www.roblox.com", "example": "https://example.com", "my site": "https://example.com",
+
+
+
+
+
+
+          "amazon": "https://www.amazon.com", "instagram": "https://www.instagram.com", "maps": "https://maps.google.com",
+          "google maps": "https://maps.google.com", "drive": "https://drive.google.com", "google drive": "https://drive.google.com",
+          "proxmox": "https://pve1:8006", "twitch": "https://www.twitch.tv", "reddit": "https://www.reddit.com"}
+_KILL = {"notepad": "notepad", "calculator": "CalculatorApp", "calc": "CalculatorApp", "paint": "mspaint",
+         "spotify": "Spotify", "task manager": "Taskmgr", "roblox": "RobloxPlayerBeta", "roblox studio": "RobloxStudioBeta",
+         "discord": "Discord", "steam": "steam", "fortnite": "FortniteClient-Win64-Shipping", "epic games": "EpicGamesLauncher",
+         "voicemeeter": "voicemeeterpro", "command prompt": "cmd", "cmd": "cmd", "obs": "obs64", "vlc": "vlc",
+         "word": "WINWORD", "excel": "EXCEL", "settings": "SystemSettings"}  # never chrome: he keeps important tabs
+_APPS.update({"discord": "discord:", "steam": "steam:", "roblox studio": "roblox-studio:", "word": "winword",
+              "excel": "excel", "voicemeeter": "voicemeeterpro", "obs": "obs64", "camera": "microsoft.windows.camera:",
+              "clock": "ms-clock:", "store": "ms-windows-store:", "microsoft store": "ms-windows-store:"})
+_OPEN_RX = re.compile(r"^(?:open|launch|start|pull up|bring up|go to|take me to)\s+(?:up\s+)?(?:the\s+|my\s+|a\s+|an\s+)?(.+?)"
+                      r"(?:\s+(?:app|application|program|website|site|page|window))?"
+                      r"(?:\s+(?:in|on)\s+(?:chrome|the browser|a new tab|my pc|the pc|my computer|lenovo))?$")
+_URL_RX = re.compile(r"^(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/\S*)?$")
+_NEWTAB_RX = re.compile(r"^(?:open |make )?(?:a )?new (?:chrome |browser )?tab(?: (?:in|on) (?:chrome|the browser))?(?: (?:and )?(?:go to|open) (.+))?$")
+_CLOSE_RX = re.compile(r"^(?:close|quit|exit|kill|shut)\s+(?:down\s+)?(?:the\s+|my\s+)?(.+?)(?:\s+app)?$")
+_SEARCH_RX = re.compile(r"^(?:google|search(?: google)?(?: for)?|look up)\s+(.+?)(?:\s+on google)?$")
+_INFO = [  # (regex on the cleaned goal, PowerShell that prints the answer)
+    (r"\b(?:what|which) (?:version of )?windows\b|\bwindows version\b",
+     "$o=Get-CimInstance Win32_OperatingSystem; \"$($o.Caption) version $($o.Version) build $($o.BuildNumber)\""),
+    (r"\b(?:screen|display|monitor) resolution\b|\bresolution of (?:this|the|my) (?:screen|computer|pc|monitor)\b",
+     "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object "
+     "{ \"$($_.DeviceName): $($_.Bounds.Width)x$($_.Bounds.Height)$(if($_.Primary){' (primary)'})\" }"),
+    (r"\b(?:name of (?:this|the|my) (?:computer|pc)|(?:computer|pc)(?:'s)? name)\b", "\"Computer name: $env:COMPUTERNAME\""),
+    (r"\b(?:how much )?(?:memory|ram)\b.*\b(?:have|got|free|left|used|is there)\b|\bhow much (?:memory|ram)\b",
+     "$o=Get-CimInstance Win32_OperatingSystem; 'RAM: {0:N1} GB free of {1:N1} GB' -f ($o.FreePhysicalMemory/1MB),($o.TotalVisibleMemorySize/1MB)"),
+    (r"\b(?:disk|drive|storage|free) space\b|\bspace (?:on|left on|does) (?:the )?(?:c|drive c)\b|\bhow full is (?:my|the) (?:c|drive|disk)\b",
+     "Get-PSDrive -PSProvider FileSystem | Where-Object Used | ForEach-Object { '{0}: {1:N0} GB free of {2:N0} GB' -f $_.Name,($_.Free/1GB),(($_.Used+$_.Free)/1GB) }"),
+    (r"\bhow long (?:has )?(?:this|the|my) (?:computer|pc)(?: been)? (?:on|up|running)\b|\buptime\b",
+     "$u=(Get-Date)-(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; 'Up {0} days {1} h {2} min' -f $u.Days,$u.Hours,$u.Minutes"),
+    (r"\b(?:battery|charge) (?:level|percent(?:age)?|left|status)\b|\bhow much battery\b",
+     "$b=Get-CimInstance Win32_Battery; if($b){\"Battery $($b.EstimatedChargeRemaining)%\"}else{'No battery (desktop PC)'}"),
+    (r"\b(?:my |the |this pc'?s? )?(?:local )?ip(?: address)?\b.*\b(?:what|show|tell)\b|\bwhat(?:'s| is) my ip\b",
+     "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' }).IPAddress -join ', '"),
+    (r"\bwhat(?:'s| is) using (?:the most )?(?:cpu|memory|ram)\b|\btop processes\b",
+     "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1:N0} MB' -f $_.ProcessName,($_.WorkingSet64/1MB) }"),
+    (r"^lock (?:the |my |this )?(?:pc|computer|screen|laptop)$", "rundll32.exe user32.dll,LockWorkStation; 'locked'"),
+    (r"^(?:show (?:the |my )?desktop|minimi[sz]e (?:all|everything)(?: windows)?)$",
+     "(New-Object -ComObject Shell.Application).MinimizeAll(); 'minimized all windows'"),
+    (r"^(?:empty|clear) (?:the )?recycle bin$", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue; 'recycle bin emptied'"),
+]
+_INFO = [(re.compile(p), ps) for p, ps in _INFO]
+_CHROME_KEYS = [  # keys sent to the front Chrome window (only after AppActivate finds Chrome)
+    (re.compile(r"^close (?:this |the |current |the current )?(?:chrome |browser )?tab$"), "^w", "closed the current tab"),
+    (re.compile(r"^(?:reopen|restore|undo close)(?: the)? (?:last |closed )*tab$"), "^+t", "reopened the last tab"),
+    (re.compile(r"^(?:refresh|reload)(?: the| this)?(?: page| tab)?$"), "{F5}", "refreshed"),
+    (re.compile(r"^(?:go )?back(?: a page)?$"), "%{LEFT}", "went back"),
+    (re.compile(r"^(?:go )?forward(?: a page)?$"), "%{RIGHT}", "went forward"),
+    (re.compile(r"^(?:next|switch to the next) tab$"), "^{TAB}", "next tab"),
+    (re.compile(r"^(?:previous|prev|last|switch to the previous) tab$"), "^+{TAB}", "previous tab"),
+    (re.compile(r"^(?:full ?screen|go full ?screen|exit full ?screen)$"), "{F11}", "toggled full screen"),
+]
 
 
 def _clean_goal(goal: str) -> str:
     """Lowercase, drop voice/polite prefixes ("the user asked by voice from their glasses:", "please", "jarvis")."""
     g = _AU_PREFIX.sub("", goal.strip().lower()).strip()
-    return re.sub(r"[.!?]+$", "", g)
+    g = re.sub(r"\s+(?:please|for me|now|right now)$", "", re.sub(r"[.!?]+$", "", g)).strip()
+    return re.sub(r"^(?:please |can you |could you |would you |go ahead and |i want you to )+", "", g)
+
+
+def _q(x: str) -> str:
+    return x.replace("'", "''")
+
+
+def _chrome(url: str) -> str:
+    url = url if re.match(r"^[a-z]+://", url) else "https://" + url
+    return f"Start-Process chrome -ArgumentList '--profile-directory=Default','{_q(url)}'; 'opened {_q(url)}'"
+
+
+def quick_intent(goal: str):
+    """(kind, PowerShell) for commands with one fixed answer: open app/site/URL, new/close tab, close an app,
+    Google search, PC info, lock, show desktop. None = not a plain command. No AI, ~0.5 s."""
+    g = _clean_goal(goal)
+    if not g or " and " in g.replace("and go to", "").replace("and open", "") or " then " in g:
+        return None  # multi-step jobs go to the planner
+    m = _NEWTAB_RX.match(g)
+    if m:
+        dest = (m.group(1) or "").strip()
+        dest = _SITES.get(dest) or (dest if _URL_RX.match(dest) else "")
+        return ("open", _chrome(dest or "chrome://newtab")) if dest or not m.group(1) else None
+    for rx, ps in _INFO:
+        if rx.search(g):
+            return "info", ps
+    for rx, keys, msg in _CHROME_KEYS:
+        if rx.match(g):
+            return "key", (f"$w=New-Object -ComObject WScript.Shell; if($w.AppActivate('Google Chrome')){{Start-Sleep -m 150; "
+                           f"$w.SendKeys('{keys}'); '{msg}'}} else {{'error: no Chrome window found'}}")
+    m = _OPEN_RX.match(g)
+    if m:
+        x = m.group(1).strip()
+        url = _SITES.get(x) or (x if _URL_RX.match(x) else None)
+        if url:
+            return "open", _chrome(url)
+        if x in _APPS:
+            return "open", f"Start-Process '{_APPS[x]}'; 'opened {x}'"
+        return None
+    m = _CLOSE_RX.match(g)
+    if m and m.group(1) in _KILL:
+        n = _KILL[m.group(1)]
+        return "close", (f"$p=Get-Process -Name '{n}' -ErrorAction SilentlyContinue; if($p){{$p | Stop-Process -Force; "
+                         f"'closed {m.group(1)}'}} else {{'{m.group(1)} was not running'}}")
+    m = _SEARCH_RX.match(g)
+    if m and not re.search(r"\b(?:youtube|yt|my files|my computer|the pc|folder)\b", g):
+        import urllib.parse
+        return "search", _chrome("https://www.google.com/search?q=" + urllib.parse.quote_plus(m.group(1)))
+    return None
 
 
 def open_intent(goal: str):
-    """PowerShell command for a plain "open X" request (known app, known site or a URL), else None. No AI."""
-    m = _OPEN_RX.match(_clean_goal(goal))
-    if not m:
-        return None
-    x = m.group(1).strip()
-    url = _SITES.get(x) or (x if _URL_RX.match(x) else None)
-    if url:
-        url = url if url.startswith("http") else "https://" + url
-        return f"Start-Process chrome -ArgumentList '--profile-directory=Default','{url}'; 'opened {url}'"
-    if x in _APPS:
-        return f"Start-Process '{_APPS[x]}'; 'opened {x}'"
-    return None
+    q = quick_intent(goal)
+    return q[1] if q else None
 
 
 def yt_intent(goal: str):
@@ -1722,15 +1828,17 @@ def register(mcp, pc, kill: Path, use_pc=lambda name: None):
             _log(f"[audio] {time.time() - t0:.1f}s {goal[:80]!r} -> {au} -> {line[:180]!r}")
             college("job", "local", goal, line, ok=not bad, mode="audio", secs=round(time.time() - t0))
             return ("failed: " if bad else "") + f"{line} (audio, no AI, {time.time() - t0:.1f}s)"
-        op = open_intent(goal)
-        if op:  # "open notepad" / "open youtube" / "go to example.com": one Start-Process, no model
-            t0 = time.time()
-            ok, out = run_ps(op + " 2>&1", 20)
-            line = (out.strip().splitlines() or ["error: no reply"])[-1][:180]
-            _log(f"[open] {time.time() - t0:.1f}s {goal[:80]!r} -> {line!r}")
-            college("job", "local", goal, line, ok=ok, mode="open", secs=round(time.time() - t0))
-            return ("" if ok else "failed: ") + f"{line} (open, no AI, {time.time() - t0:.1f}s)"
         yt = yt_intent(goal)
+        qi = None if yt else quick_intent(goal)
+        if qi:  # open app/site, tabs, close app, search, PC info: one PowerShell call, no model
+            t0 = time.time()
+            ok, out = run_ps(qi[1] + " 2>&1", 20)
+            lines = [l.strip() for l in out.strip().splitlines() if l.strip() and not l.startswith("exit ")]
+            line = ("; ".join(lines) if qi[0] == "info" else (lines or ["error: no reply"])[-1])[:400]
+            bad = not ok or line.startswith("error")
+            _log(f"[quick:{qi[0]}] {time.time() - t0:.1f}s {goal[:80]!r} -> {line[:180]!r}")
+            college("job", "local", goal, line, ok=not bad, mode="quick", secs=round(time.time() - t0))
+            return ("failed: " if bad else "") + f"{line} ({qi[0]}, no AI, {time.time() - t0:.1f}s)"
         yt = _route(goal, yt) or yt
         if yt:  # no model call: saves the free quota for real jobs
             t0 = time.time()

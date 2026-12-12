@@ -26,6 +26,10 @@ RULES = [  # (tool, regex) checked in order; cheap and predictable
     ("scan", r"\b(scan|trackers?|tracking)\b.*\b([a-z0-9-]+\.[a-z]{2,})\b"),
 ]
 
+# Words that could mean watch/scan/stop. Without any of them the only possible pick is "pc", so no model call.
+CUES = re.compile(r"\b(?:remind|reminder|when|notify|alert|ping|watch|eye on|monitor|scan|trackers?|tracking|every|"
+                  r"later|tomorrow|tonight|morning|at \d|in \d+|stop|abort|kill|emergency|changes?|goes down|down)\b", re.I)
+
 SYSTEM = ("You route one spoken command to one tool. Tools:\n" +
           "\n".join(f"- {k}: {v}" for k, v in MENU.items()) +
           '\nReply ONLY JSON {"tool": "<name>", "arg": "<what to pass the tool, usually the command itself; '
@@ -39,6 +43,8 @@ def pick(text: str) -> tuple:
         m = re.search(rx, t, re.I)
         if m:
             return tool, (m.group(2) if tool == "scan" else t), "rule"
+    if ft.audio_intent(t) or ft.yt_intent(t) or ft.quick_intent(t) or not CUES.search(t):
+        return "pc", t, "rule"  # a known PC command, or no hint of watch/scan/stop: skip the routing model call
     job = {"tokens": {}, "providers": {}, "partial": {}}
     try:
         d = ft._call(list(ft.PROVIDERS), [{"role": "system", "content": SYSTEM},
