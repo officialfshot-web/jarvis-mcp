@@ -158,7 +158,7 @@ def start_code(request: str, push) -> str:
     CODE_DIR.mkdir(exist_ok=True)
     with CODE_LOG.open("a") as fh:
         fh.write(json.dumps({"id": rid, "day": time.strftime("%F"), "request": request[:500]}) + "\n")
-    prompt = (f"the owner asked by voice from his smart glasses: {request}\n\nWrite the code in the current folder. "
+    prompt = (f"The owner asked by voice from their smart glasses: {request}\n\nWrite the code in the current folder. "
               "Keep it simple and complete. Finish with a 2-3 sentence plain-English summary of what you made "
               "and which file to open.")
 

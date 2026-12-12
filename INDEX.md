@@ -84,7 +84,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _gemini2 L660-662
 - _ollama L669-678: Local last-resort model on the VM: never rate-limited, slower.
 - _openrouter L681-693: OpenRouter free model (OpenAI-compatible).
-- _claude L702-719: Escalation when every free model failed: Claude Code CLI (the owner's subs
+- _claude L702-719: Escalation when every free model failed: Claude Code CLI (the owner's 
 - _total_failure L726-741: Every free model, local Ollama AND Claude failed: abnormal. Log loudly
 - _json L744-757: Parse a model's JSON reply, tolerating code fences and prose around it
 - _http_err L760-771: (retry_after_seconds, short message) from a provider's error reply.
@@ -118,7 +118,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _recipe_put L1139-1147
 - _recipe_steps L1158-1172: Steps to save as a recipe. A click keeps no coordinates: on replay it 
 - _recipe_drop L1175-1181
-- _profile L1188-1195: the owner's form-filling profile, only for jobs that fill something in (ke
+- _profile L1188-1195: The owner's form-filling profile, only for jobs that fill something in
 - _learned L1198-1203
 - _diagnose L1206-1231: Post-mortem of a failed PC job from its real step log: where it failed
 - _learn L1234-1249: After a failed job, a free model writes one short general lesson (max 

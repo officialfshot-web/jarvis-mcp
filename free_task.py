@@ -1186,7 +1186,7 @@ FORM_WORDS = re.compile(r"\b(form|fill|apply|application|sign ?up|register|check
 
 
 def _profile(goal: str) -> str:
-    """the owner's form-filling profile, only for jobs that fill something in (keeps it out of every other prompt)."""
+    """The owner's form-filling profile, only for jobs that fill something in (keeps it out of every other prompt)."""
     if not FORM_WORDS.search(goal):
         return ""
     try:
