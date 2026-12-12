@@ -77,10 +77,10 @@ CAPABILITIES = ("What you (Jarvis) can do: open apps and websites on the user's 
                 "hand coding work to Claude Code. PC actions go in the 'action' field; you only see what this prompt tells you.")
 
 
-def history(client_hist: list, keep: int = 24) -> list:
+def history(client_hist: list, keep: int = 12) -> list:
     """The client's history when it has some, else the saved conversation (so a new session isn't clueless)."""
     if len(client_hist) >= 4:
-        return client_hist
+        return client_hist[-keep:]  # older turns cost the local model ~0.1 s each and rarely matter
     try:
         saved = json.loads(HISTORY.read_text())
     except (OSError, ValueError):
@@ -125,7 +125,7 @@ def awareness(msg: str, pc_py, ocr=None) -> str:
             parts.append("On the user's Lenovo PC right now, front window | page URL: " + r["stdout"].strip()[:300])
     except Exception:
         pass
-    jobs = recent_jobs(5)
+    jobs = recent_jobs(3)
     if jobs:
         parts.append("What you did lately on his PC (newest last):\n" + jobs)
     if ocr and SCREEN_WORDS.search(msg):
