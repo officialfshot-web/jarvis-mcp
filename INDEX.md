@@ -296,7 +296,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _greeting L86-88
 - small_talk L106-114: A whole-message greeting, thanks, goodbye, etc. -> a spoken line; anyt
 
-## plugins/active/glasses_vision.py (372 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
+## plugins/active/glasses_vision.py (410 lines) - Glasses vision: free models on the Victus look at the newest glasses frame. Images never go to Claud
 - sigmoid L29-30
 - entropy L32-33
 - wilson_lo L35-39
@@ -322,11 +322,12 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - warm L207-221: Load qwen in the background if it isn't (called when a glasses frame a
 - _embed L223-230
 - _frame L232-236
-- look L240-276: Answer a question about the newest glasses frame with the right local 
-- watch L278-305: Check the newest frame for a rule ('a person at the door'). Local math
-- feedback L307-316: Your label for the last watch check of this rule; counts twice as much
-- status L318-331
-- register L333-353
+- _gemini_read L246-266
+- look L269-314: Answer a question about the newest glasses frame with the right local 
+- watch L316-343: Check the newest frame for a rule ('a person at the door'). Local math
+- feedback L345-354: Your label for the last watch check of this rule; counts twice as much
+- status L356-369
+- register L371-391
 
 ## plugins/active/lean.py (57 lines) - Lean tools: do whole jobs on the PC with minimal output, so Claude spends almost no usage.
 - _ps L10-28

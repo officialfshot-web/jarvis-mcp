@@ -4,7 +4,7 @@ moondream (Victus GPU, ~0.4 s) answers by default; qwen2.5vl:3b (Victus CPU, ~10
 watch rules when the local math is unsure. Equations follow the Jarvis math table (docs): TF-IDF router,
 probe score, leave-one-out calibration, evidence shrink, entropy gate, EMA latency, provider timeout, Wilson takeover.
 """
-import base64, hashlib, json, math, re, threading, time, urllib.request
+import base64, hashlib, json, math, os, re, threading, time, urllib.request
 from collections import Counter
 from pathlib import Path
 
@@ -237,6 +237,35 @@ def _frame():
 
 # ---------- what Jarvis and the phone call ----------
 
+# Reading text is the one thing the small local models do badly, so only "read this"-type questions send the frame
+# to Gemini Flash (cloud, much sharper). Everything else stays on the Victus. Gemini failing falls back to local.
+READ = re.compile(r"\b(read|reading|say|says|said|written|writing|text|words?|sign|label|menu|price|cost|"
+                  r"spell|letters?|numbers?|code|title|name on|screen say|ingredients|receipt|address)\b", re.I)
+
+
+def _gemini_read(question, b64):
+    import free_task as ft
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("no GEMINI_API_KEY")
+    body = {"contents": [{"role": "user", "parts": [
+        {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
+        {"text": question + " Read the visible text exactly where it matters. Answer in one to three short "
+                 "sentences, spoken style, no markdown."}]}],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 400}}
+    r = ft._post(f"https://generativelanguage.googleapis.com/v1beta/models/{ft.GEMINI2_MODEL}:generateContent",
+                 body, {"x-goog-api-key": key}, 12)
+    cand = r["candidates"][0]
+    text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought")).strip()
+    try:
+        ft._count("gemini", tokens=int(r.get("usageMetadata", {}).get("totalTokenCount", 0)))
+    except Exception:
+        pass
+    if not text:
+        raise ValueError("empty Gemini answer")
+    return text
+
+
 def look(question="What is in front of me?"):
     """Answer a question about the newest glasses frame with the right local model."""
     with _lock:
@@ -248,6 +277,15 @@ def look(question="What is in front of me?"):
         if S.get("cache", {}).get("key") == key:  # loop guard: same frame, same question
             return S["cache"]["answer"] + " (same frame)"
         b64, err = base64.b64encode(img).decode(), None
+        if READ.search(question):
+            t0 = time.time()
+            try:
+                ans = f"{_gemini_read(question, b64)} [gemini, {time.time() - t0:.1f} s]"
+                S["cache"] = {"key": key, "answer": ans}
+                _save()
+                return ans
+            except Exception as e:  # noqa: BLE001 - local models still answer
+                err = e
         warm_now = warm()
         # warm qwen answers (~1 s, reads text too); cold, moondream describes now while qwen loads in the background
         # cold: never wait on the ~120 s load inside this request (Cloudflare cuts at 100 s)
