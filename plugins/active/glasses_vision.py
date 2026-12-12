@@ -243,6 +243,13 @@ READ = re.compile(r"\b(read|reading|say|says|said|written|writing|text|words?|si
                   r"spell|letters?|numbers?|code|title|name on|screen say|ingredients|receipt|address)\b", re.I)
 
 
+# "Look at this" / "what am I looking at" also go to Gemini; what it identifies is kept for 3 minutes so follow-up
+# questions stay on the local model but start from Gemini's answer (sharp once, cheap after).
+LOOK_AT = re.compile(r"\b(look at (?:this|that|it)|what am i looking at|what(?:'s| is) (?:this|that)|what do you see|"
+                     r"identify|recogni[sz]e|tell me about (?:this|that))\b", re.I)
+CTX_TTL = 180
+
+
 def _gemini_read(question, b64):
     import free_task as ft
     key = os.environ.get("GEMINI_API_KEY", "")
@@ -250,8 +257,8 @@ def _gemini_read(question, b64):
         raise RuntimeError("no GEMINI_API_KEY")
     body = {"contents": [{"role": "user", "parts": [
         {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
-        {"text": question + " Read the visible text exactly where it matters. Answer in one to three short "
-                 "sentences, spoken style, no markdown."}]}],
+        {"text": question + " Name exactly what it is (brand, model, place or person's role) and read any visible "
+                 "text where it matters. Answer in one to three short sentences, spoken style, no markdown."}]}],
         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 400}}
     r = ft._post(f"https://generativelanguage.googleapis.com/v1beta/models/{ft.GEMINI2_MODEL}:generateContent",
                  body, {"x-goog-api-key": key}, 12)
@@ -277,10 +284,12 @@ def look(question="What is in front of me?"):
         if S.get("cache", {}).get("key") == key:  # loop guard: same frame, same question
             return S["cache"]["answer"] + " (same frame)"
         b64, err = base64.b64encode(img).decode(), None
-        if READ.search(question):
+        if READ.search(question) or LOOK_AT.search(question):
             t0 = time.time()
             try:
-                ans = f"{_gemini_read(question, b64)} [gemini, {time.time() - t0:.1f} s]"
+                g = _gemini_read(question, b64)
+                S["gem_ctx"] = {"t": time.time(), "text": g}
+                ans = f"{g} [gemini, {time.time() - t0:.1f} s]"
                 S["cache"] = {"key": key, "answer": ans}
                 _save()
                 return ans
@@ -298,7 +307,10 @@ def look(question="What is in front of me?"):
                     if not warm_now:
                         a = "Quick look while my detailed vision warms up: " + a
                 else:
-                    a = _ask(DETAIL, question + " Answer in one or two sentences.", b64)
+                    ctx = S.get("gem_ctx") or {}
+                    pre = (f"A sharper model just identified this as: {ctx['text']} Use that. "
+                           if time.time() - ctx.get("t", 0) < CTX_TTL else "")
+                    a = _ask(DETAIL, pre + question + " Answer in one or two sentences.", b64)
             except (OSError, ValueError, KeyError) as e:
                 err = e
                 continue
