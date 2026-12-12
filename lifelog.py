@@ -44,7 +44,7 @@ def _db():
 def add(kind: str, value, detail="", ts: float | None = None, dedupe: bool = False) -> None:
     """One diary line. dedupe: skip when it repeats this kind's last value (PC/place samplers)."""
     value = re.sub(r"\s+", " ", str(value)).strip()[:200]
-    if kind not in KINDS or not value:
+    if kind not in KINDS or not value or value.startswith("smoke-test"):
         return
     with _lock, _db() as c:
         if dedupe:
