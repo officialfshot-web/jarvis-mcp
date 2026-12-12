@@ -338,7 +338,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (1067 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (1113 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -383,7 +383,8 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _remember L884-896
 - chat_reply L906-977: Short spoken reply (+ optional PC action) from the free model rotation
 - _lab_up L980-995: Glasses lab card: up/down only, nothing else leaves the VM.
-- _chat L998-1063: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _fast_reply L1006-1025
+- _chat L1028-1109: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35

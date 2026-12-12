@@ -995,6 +995,36 @@ def _lab_up() -> dict:
     return {"machines": machines, "checked_at": time.strftime("%H:%M")}
 
 
+# Fixed commands answer with a fixed line (no model, ~5 ms) and the app runs them; short fixed lines also stay in the
+# app's voice cache, so after the first time they play with no ElevenLabs call. Questions with one exact answer
+# (PC info, what's playing) are run here and the answer itself is the reply.
+_YT_SAY = {"favorites": "Playing your favourites.", "pause": "Pausing.", "resume": "Resuming.", "next": "Skipping.",
+           "previous": "Going back.", "prev": "Going back.", "stop": "Stopping the music.", "search": "Playing it now."}
+_QI_SAY = {"open": "Opening it now.", "key": "Done.", "close": "Closing it.", "search": "Searching now."}
+
+
+def _fast_reply(msg: str):
+    fb = free_task.feedback_intent(msg)
+    if fb is not None:
+        free_task._feedback(fb)
+        return {"reply": "Noted, thanks." if fb else "Noted. I'll re-plan that next time.", "action": None}
+    yt = free_task.yt_intent(msg)
+    if yt and yt[0] == "status":
+        out = str(free_task.DISPATCH(msg)).split(" (yt ")[0]
+        return {"reply": out[:200], "action": None}
+    if yt:
+        return {"reply": _YT_SAY.get(yt[0], "On it."), "action": msg}
+    if free_task.audio_intent(msg):
+        return {"reply": "Sure.", "action": msg}
+    qi = free_task.quick_intent(msg)
+    if qi and qi[0] == "info":
+        out = re.sub(r"\s*\(info, no AI.*$", "", str(free_task.DISPATCH(msg)))
+        return {"reply": out[:300], "action": None}
+    if qi:
+        return {"reply": _QI_SAY.get(qi[0], "On it."), "action": msg}
+    return None
+
+
 async def _chat(scope, receive, send, src):
     """Glasses conversation: {"message": str, "history": [{"role": "user"|"assistant", "content": str}]}."""
     body = bytearray()
@@ -1015,6 +1045,22 @@ async def _chat(scope, receive, send, src):
             GLASSES_PENDING.unlink(missing_ok=True)
     except (ValueError, KeyError, TypeError):
         await JSONResponse({"error": "need {message, history?}"}, status_code=400)(scope, receive, send)
+        return
+    t0 = time.time()
+    try:
+        fast = await asyncio.to_thread(_fast_reply, msg)
+    except Exception as e:
+        fast = None
+        log.warning("CHAT fast path failed: %s", str(e)[:120])
+    if fast:
+        fast.update(model="instant", code=None, remember=None)
+        import chat_agent
+        try:
+            chat_agent.save_turn(msg, fast["reply"])
+        except OSError:
+            pass
+        log.info("CHAT %s instant %.3fs action=%s", src, time.time() - t0, bool(fast["action"]))
+        await JSONResponse(fast)(scope, receive, send)
         return
     facts = _memory()
     system = CHAT_SYSTEM + ("\nSaved facts about the user:\n- " + "\n- ".join(facts) if facts else "")
