@@ -128,17 +128,81 @@ MORE_WORDS = re.compile(r"tell me more|more (?:info|about)|how much|price|cost|w
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
 
 
-def web_snippets(query: str, n: int = 4) -> list:
-    """Top DuckDuckGo results as 'title: snippet' (free, no key, ~1 s); ads skipped."""
+SEARX = "http://127.0.0.1:8888/search"  # self-hosted SearXNG on this VM (docker "searxng"): free, no key, no AI
+SEARCH_CACHE = Path.home() / "work" / "glasses" / "search_cache.json"
+_STOP = set("a an and are as at be by for from how i in is it its me my of on or so that the this to what when where "
+            "which who why will with you your do does can could tell more about any good".split())
+
+
+def _toks(t: str) -> list:
+    return [w for w in re.findall(r"[a-z0-9$.]+", t.lower()) if w not in _STOP and len(w) > 1]
+
+
+def bm25(query: str, docs: list, k1: float = 1.5, b: float = 0.75) -> list:
+    """Okapi BM25 scores of docs (strings) for the query; IDF is computed over this result set.
+    score(d) = sum over query terms t of IDF(t) * f(t,d)(k1+1) / (f(t,d) + k1(1 - b + b|d|/avgdl)),
+    IDF(t) = ln(1 + (N - n_t + 0.5) / (n_t + 0.5))."""
+    import math
+    from collections import Counter
+    D = [Counter(_toks(d)) for d in docs]
+    N = len(D) or 1
+    avg = sum(sum(c.values()) for c in D) / N or 1.0
+    q = set(_toks(query))
+    df = {t: sum(1 for c in D if t in c) for t in q}
+    out = []
+    for c in D:
+        dl = sum(c.values())
+        out.append(sum(math.log(1 + (N - df[t] + 0.5) / (df[t] + 0.5)) * c[t] * (k1 + 1)
+                       / (c[t] + k1 * (1 - b + b * dl / avg)) for t in q if c[t]))
+    return out
+
+
+def _search_raw(query: str) -> list:
+    """[(title, snippet)] from SearXNG, DuckDuckGo as backup; cached 24 h so repeats cost nothing."""
     import html
     import urllib.parse
     import urllib.request
-    req = urllib.request.Request("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(query),
-                                 headers={"User-Agent": _UA})
-    t = urllib.request.urlopen(req, timeout=5).read().decode("utf-8", "ignore")
-    clean = lambda x: html.unescape(re.sub(r"<[^>]+>", "", x)).strip()  # noqa: E731
-    hits = re.findall(r'class="result__a"([^>]*)>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', t, re.S)
-    return [f"{clean(a)}: {clean(b)}"[:300] for attrs, a, b in hits if "ad_domain" not in attrs][:n]
+    key = query.lower().strip()
+    try:
+        cache = json.loads(SEARCH_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    hit = cache.get(key)
+    if hit and time.time() - hit[0] < 86400:
+        return hit[1]
+    res = []
+    try:
+        r = urllib.request.urlopen(SEARX + "?format=json&q=" + urllib.parse.quote_plus(query), timeout=4)
+        res = [(x.get("title", ""), x.get("content", "")) for x in json.loads(r.read()).get("results", [])
+               if x.get("content")][:30]
+    except Exception:
+        pass
+    if not res:
+        req = urllib.request.Request("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(query),
+                                     headers={"User-Agent": _UA})
+        t = urllib.request.urlopen(req, timeout=5).read().decode("utf-8", "ignore")
+        clean = lambda x: html.unescape(re.sub(r"<[^>]+>", "", x)).strip()  # noqa: E731
+        res = [(clean(a), clean(c)) for attrs, a, c in
+               re.findall(r'class="result__a"([^>]*)>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', t, re.S)
+               if "ad_domain" not in attrs]
+    if res:
+        cache[key] = [time.time(), res]
+        if len(cache) > 300:  # keep the newest 300 searches
+            cache = dict(sorted(cache.items(), key=lambda kv: kv[1][0])[-300:])
+        try:
+            SEARCH_CACHE.write_text(json.dumps(cache))
+        except OSError:
+            pass
+    return res
+
+
+def web_snippets(query: str, n: int = 4, focus: str = "") -> list:
+    """Best n results as 'title: snippet', ranked by BM25 against the query plus what he asked (focus)."""
+    res = _search_raw(query)
+    docs = [f"{a}: {c}" for a, c in res]
+    sc = bm25(query + " " + focus, docs)
+    ranked = [d for _, d in sorted(zip(sc, docs), key=lambda x: -x[0])]
+    return [d[:300] for d in ranked[:n]]
 
 
 def seeing(max_age: int = 600) -> str:
@@ -156,44 +220,6 @@ def _topic(desc: str, msg: str) -> str:
     m = re.search(r"price|cost|how much|worth|reviews?|specs?|where .* (?:buy|get)", msg, re.I)
     extra = {"how much": "price", "cost": "price", "worth": "price"}.get(m.group(0).lower(), m.group(0)) if m else ""
     return (words + " " + ("buy" if extra.startswith("where") else extra)).strip()
-
-
-PRICE_Q = re.compile(r"^(?:hey\s+)?(?:jarvis\s*,?\s*)?(?:how much (?:is|does|do|are) (?:it|this|that|they)(?: cost| go for)?|"
-                     r"what(?:'s| is| does) (?:it|this|that|the price)(?: cost| go for| of (?:it|this|that))?|price (?:check|of (?:it|this|that))|"
-                     r"what(?:'s| is) (?:it|this|that) worth)[?.!]*$", re.I)
-_MONEY = re.compile(r"\$\s?(\d{1,5}(?:,\d{3})*(?:\.\d{2})?)")
-_STORE = re.compile(r"(Walmart|Amazon|Target|Chewy|PetSmart|Petco|H-E-B|HEB|Best Buy|Home Depot|Lowe'?s|eBay|Costco|Sam'?s Club|"
-                    r"Walgreens|CVS|AutoZone|O'Reilly|Advance Auto)", re.I)
-
-
-def price_answer(msg: str):
-    """'How much is it?' about what the glasses just identified -> prices pulled from search snippets by regex, no
-    model. None when nothing is identified or no prices turn up (the chat model takes over)."""
-    if not PRICE_Q.match(msg.strip()):
-        return None
-    seen = seeing()
-    if not seen:
-        return None
-    try:
-        hits = web_snippets(_topic(seen, "price"), 8)
-    except Exception:
-        return None
-    vals = sorted({float(v.replace(",", "")) for h in hits for v in _MONEY.findall(h) if 0 < float(v.replace(",", "")) < 100000})
-    if not vals:
-        return None
-    stores = list(dict.fromkeys(m.group(1).title().replace("Heb", "H-E-B") for h in hits if (m := _STORE.search(h))))[:2]
-    fmt = lambda v: f"${v:,.2f}".replace(".00", "")  # noqa: E731
-    vals = sorted(float(v.replace(",", "")) for h in hits for v in _MONEY.findall(h))
-    vals = [v for v in vals if 0.5 < v < 100000]
-    if not vals:
-        return None
-    med = vals[len(vals) // 2]
-    vals = [v for v in vals if med / 2.5 <= v <= med * 2.5]  # drops per-ounce prices and bulk listings
-    if len(vals) < 2:
-        return None  # too thin to trust: the chat model answers from the snippets instead
-    lo, hi = vals[0], vals[-1]
-    rng = f"about {fmt(lo)}" if len(vals) == 1 or hi - lo < 1 else f"between {fmt(lo)} and {fmt(hi)}"
-    return f"Online it's {rng}" + (f", at places like {' and '.join(stores)}." if stores else ".") + " Sizes vary, so check the label."
 
 
 def awareness(msg: str, pc_py, ocr=None) -> str:
@@ -223,9 +249,9 @@ def awareness(msg: str, pc_py, ocr=None) -> str:
                       "you can't see it yourself): " + seen[:500])
         if MORE_WORDS.search(msg):
             try:
-                hits = web_snippets(_topic(seen, msg))
+                hits = web_snippets(_topic(seen, msg), 4, msg)
                 if hits:
-                    parts.append("Web results about it (DuckDuckGo, use them, say prices are approximate):\n" + "\n".join(hits))
+                    parts.append("Web results about it (best matches first; use them, give a typical price range and say it varies):\n" + "\n".join(hits))
             except Exception:
                 pass
     if ARCH_WORDS.search(msg):

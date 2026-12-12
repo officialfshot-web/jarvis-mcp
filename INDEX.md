@@ -45,19 +45,21 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - loop L532-568
 - start L571-572
 
-## chat_agent.py (287 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
+## chat_agent.py (313 lines) - Glasses chat agent helpers: local uncensored chat model on the Victus (Dolphin via Ollama), what Jar
 - dolphin L22-29
 - recent_jobs L32-66: The last few PC jobs, AI and instant ones alike: goal, outcome and any
 - history L80-90: The client's history when it has some, else the saved conversation (so
 - save_turn L93-103
 - rules L106-111
-- web_snippets L131-141: Top DuckDuckGo results as 'title: snippet' (free, no key, ~1 s); ads s
-- seeing L144-149
-- _topic L152-158
-- price_answer L169-196: 'How much is it?' about what the glasses just identified -> prices pul
-- awareness L199-246: Live context block: the PC's front window + page, what Jarvis did late
-- code_runs_today L249-254
-- start_code L257-287: Coding hand-off: Claude Code works in its own folder (no shell), then 
+- _toks L137-138
+- bm25 L141-157: Okapi BM25 scores of docs (strings) for the query; IDF is computed ove
+- _search_raw L160-196: [(title, snippet)] from SearXNG, DuckDuckGo as backup; cached 24 h so 
+- web_snippets L199-205: Best n results as 'title: snippet', ranked by BM25 against the query p
+- seeing L208-213
+- _topic L216-222
+- awareness L225-272: Live context block: the PC's front window + page, what Jarvis did late
+- code_runs_today L275-280
+- start_code L283-313: Coding hand-off: Claude Code works in its own folder (no shell), then 
 
 ## free_task.py (2105 lines) - free_task: do a job on the user's PC with free models only (Groq gpt-oss-120b / qwen, Gemini Flash).
 - _clean_goal L138-142: Lowercase, drop voice/polite prefixes ("the user asked by voice from t
@@ -374,7 +376,7 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 
 ## selftest.py (28 lines) - Nightly self-test: each free model, Ollama, services, PC tunnel. Problems go to the inbox.
 
-## server.py (1202 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
+## server.py (1198 lines) - Jarvis: a small MCP server (Streamable HTTP) with shell and file tools.
 - _path L62-64
 - _clip L67-68
 - _log_err L76-84: Append the full error to the log; return the log path for the short me
@@ -419,11 +421,11 @@ Workflow: find the function here -> sed -n 'START,ENDp' FILE -> small find-and-r
 - _remember L899-911
 - chat_reply L921-992: Short spoken reply (+ optional PC action) from the free model rotation
 - _lab_up L995-1010: Glasses lab card: up/down only, nothing else leaves the VM.
-- _fast_reply L1021-1052
-- _life_post L1055-1073: POST /life from the phone (app or an iOS Shortcuts automation): {"lat"
-- _life_sampler L1076-1088: Every 2 min: the PC's front window/site into the life log (only change
-- _needs L1094-1111: When small talk comes in and Jarvis needs something (facts to approve,
-- _chat L1114-1195: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
+- _fast_reply L1021-1048
+- _life_post L1051-1069: POST /life from the phone (app or an iOS Shortcuts automation): {"lat"
+- _life_sampler L1072-1084: Every 2 min: the PC's front window/site into the life log (only change
+- _needs L1090-1107: When small talk comes in and Jarvis needs something (facts to approve,
+- _chat L1110-1191: Glasses conversation: {"message": str, "history": [{"role": "user"|"as
 
 ## smoke_test.py (103 lines) - Smoke test for a candidate Jarvis server: does it start, list its tools, and run a command?
 - rpc L19-35
