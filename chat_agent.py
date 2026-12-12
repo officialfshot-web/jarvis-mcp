@@ -119,6 +119,45 @@ ARCH_WORDS = re.compile(r"how (?:do|does|did) (?:you|jarvis) (?:work|think|learn
 ARCH_FILE = Path.home() / "work" / "glasses" / "architecture.txt"  # private: not in the public repo
 
 
+# What he's looking at: the vision plugin keeps Gemini's last identification (text only, no image). Questions that
+# want more about it ("how much is it", "reviews", "tell me more") also get a quick free web search (DuckDuckGo).
+VISION_STATE = Path.home() / "work" / "glasses" / "vision_state.json"
+MORE_WORDS = re.compile(r"tell me more|more (?:info|about)|how much|price|cost|worth|reviews?|is (?:it|this|that) (?:good|any good|legit)|"
+                        r"where (?:can|do|could) i (?:buy|get)|specs?|who makes|what(?:'s| is) it (?:for|used for)|come out|"
+                        r"how (?:old|fast|big)|look (?:it|that|this) up|search (?:it|that|this)", re.I)
+_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+
+
+def web_snippets(query: str, n: int = 4) -> list:
+    """Top DuckDuckGo results as 'title: snippet' (free, no key, ~1 s); ads skipped."""
+    import html
+    import urllib.parse
+    import urllib.request
+    req = urllib.request.Request("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(query),
+                                 headers={"User-Agent": _UA})
+    t = urllib.request.urlopen(req, timeout=5).read().decode("utf-8", "ignore")
+    clean = lambda x: html.unescape(re.sub(r"<[^>]+>", "", x)).strip()  # noqa: E731
+    hits = re.findall(r'class="result__a"([^>]*)>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', t, re.S)
+    return [f"{clean(a)}: {clean(b)}"[:300] for attrs, a, b in hits if "ad_domain" not in attrs][:n]
+
+
+def seeing(max_age: int = 600) -> str:
+    try:
+        ctx = json.loads(VISION_STATE.read_text()).get("gem_ctx") or {}
+    except (OSError, ValueError):
+        return ""
+    return ctx.get("text", "") if time.time() - ctx.get("t", 0) < max_age else ""
+
+
+def _topic(desc: str, msg: str) -> str:
+    first = re.split(r"(?<=[.!?])\s", desc.strip())[0]
+    first = re.sub(r"^(?:this|that|it)(?:'s| is)\s+|^(?:the image shows|you(?:'re| are) looking at|i see)\s+", "", first, flags=re.I)
+    words = " ".join(re.sub(r"[^\w\s.'-]", " ", first).split()[:12])
+    m = re.search(r"price|cost|how much|worth|reviews?|specs?|where .* (?:buy|get)", msg, re.I)
+    extra = {"how much": "price", "cost": "price", "worth": "price"}.get(m.group(0).lower(), m.group(0)) if m else ""
+    return (words + " " + ("buy" if extra.startswith("where") else extra)).strip()
+
+
 def awareness(msg: str, pc_py, ocr=None) -> str:
     """Live context block: the PC's front window + page, what Jarvis did lately, and on-screen text when asked."""
     import base64
@@ -140,6 +179,17 @@ def awareness(msg: str, pc_py, ocr=None) -> str:
             parts.append("His day so far (life log): " + day[:300])
     except Exception:
         pass
+    seen = seeing()
+    if seen:
+        parts.append("What he's looking at through his glasses (identified by the vision model a moment ago; "
+                      "you can't see it yourself): " + seen[:500])
+        if MORE_WORDS.search(msg):
+            try:
+                hits = web_snippets(_topic(seen, msg))
+                if hits:
+                    parts.append("Web results about it (DuckDuckGo, use them, say prices are approximate):\n" + "\n".join(hits))
+            except Exception:
+                pass
     if ARCH_WORDS.search(msg):
         try:
             parts.append(ARCH_FILE.read_text()[:3000])
